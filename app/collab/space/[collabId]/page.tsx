@@ -18,9 +18,11 @@ export default function Page({ params } : { params: { collabId: string } }) {
     const [socket, setSocket] = useState<any>(null);
     const [activeUsers, setActiveUsers] = useState<any>([]);
     const [codeText, setCodeText] = useRecoilState(CodeContent);
-
+    
+    
     const [lang] = useRecoilState(codeLang);
     
+
     // console.log(codeText);
     
 
@@ -31,9 +33,11 @@ export default function Page({ params } : { params: { collabId: string } }) {
         
         try {
 
-            const resp = await fetch(`http://localhost:4000/collab/getActiveUsers?id=${params.collabId}`);
+            const resp = await fetch(`https://api-pc.linkzip.co/collab/getActiveUsers?id=${params.collabId}`);
             const respJson = await resp.json();
+
             setActiveUsers(respJson);
+            // construct the array to add you option
         }
         catch(e) {
 
@@ -46,6 +50,7 @@ export default function Page({ params } : { params: { collabId: string } }) {
         console.log(e);
         socket.emit('send-code-change', { code: e, user: currentUser });
     }
+0
 
     const { toast } = useToast();
 
@@ -57,7 +62,7 @@ export default function Page({ params } : { params: { collabId: string } }) {
     useEffect(() => {
 
         // connect to server
-        const newSocket = io('http://localhost:4001');
+        const newSocket = io('http://68.183.245.189:4001');
         setSocket(newSocket);
         
         // verify user
@@ -90,6 +95,9 @@ export default function Page({ params } : { params: { collabId: string } }) {
             // check if its written by current user himself
             setCodeText(message.code);
             
+            // put a star on editing user
+
+            
         })
 
         // when a user leaves
@@ -121,11 +129,11 @@ export default function Page({ params } : { params: { collabId: string } }) {
     return (
         <div>
             <div className=" mt-2 ml-2 mb-4 ">
-                <h1 className=" text-3xl font-bold">Concurrent Users</h1>
+                <h1 className=" text-3xl font-bold">ConcUsers</h1>
                 
             </div>
             <div className=" md:flex">
-            <CodeEditor value={codeText} lang={lang} onChange={(e: any) => {
+            <CodeEditor value={codeText} lang={lang.name} onChange={(e: any) => {
                 // change the localcode state
                 setCodeText(e);
 

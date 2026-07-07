@@ -1,44 +1,15 @@
-# Concurrent Users - Real-time Collaborative Code Editor
+# ConcUsers - Collaborative Code Editor
 
-**Author:** Ajitesh Dwivedi
-
-A real-time collaborative code editor that enables multiple users to code together simultaneously with instant synchronization.
+Welcome to ConcUsers, your go-to collaborative code editor for seamless coding with your peers! Share code, collaborate in real-time.
 
 ## Features
 
-- Realtime Collaboration with Easy Sharable Links
-- Built-in Code Compiler
-- Growing Programming Languages Support with 10+ Languages
-- Live User Presence (see who's in your session)
+### Real-time Collaboration
+ConcUsers enables you to code collaboratively in real-time with your team members or interviewer. Multiple users can edit the same file simultaneously, making it easy to work together on interview problems and solving programming problems.
 
-## Getting Started
-
-First, run the development server:
-
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-## Tech Stack
-
-- **Frontend:** Next.js 14, React 18, TypeScript
-- **Editor:** Monaco Editor
-- **Real-time:** Socket.IO
-- **State Management:** Recoil
-- **Styling:** Tailwind CSS
-
-## Project Structure
-
-- `app/` — Next.js app router pages and components
-- `components/` — Reusable UI components
-- `lib/` — Utility functions
+### Multi-Language Support
+Code in your preferred programming language! ConcUsers supports a wide range of programming languages, ensuring flexibility for all languages.
 
 ## Author
 
-**Ajitesh Dwivedi**
+ajitesh <bondlicensedtokillqueen@gmail.com>

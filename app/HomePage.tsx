@@ -7,7 +7,7 @@ function HomePage() {
     <div className=' mt-32'>
 
         <h1 className=" flex justify-center scroll-m-20 text-4xl font-extrabold tracking-tight lg:text-4xl">
-            Concurrent Users: Instant Collaborative Code Editor
+            Conc Users: Instant Collaborative Code Editor
         </h1>
 
         <div className=' flex justify-center'>
