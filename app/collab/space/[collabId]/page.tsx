@@ -62,7 +62,7 @@ export default function Page({ params } : { params: { collabId: string } }) {
     useEffect(() => {
 
         // connect to server
-        const newSocket = io('http://68.183.245.189:4001');
+        const newSocket = io('https://68.183.245.189:4001');
         setSocket(newSocket);
         
         // verify user

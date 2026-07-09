@@ -12,4 +12,4 @@ Code in your preferred programming language! ConcUsers supports a wide range of 
 
 ## Author
 
-ajitesh <bondlicensedtokillqueen@gmail.com>
+Ajitesh <bondlicensedtokillqueen@gmail.com>
