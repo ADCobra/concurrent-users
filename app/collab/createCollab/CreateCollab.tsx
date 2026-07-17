@@ -65,7 +65,7 @@ function CreateCollab() {
 
 					setCollabId(respJson.collabId);
 					setUrl(
-						`https://myconcusers.vercel.app/collab/join/${respJson.collabId}`,
+						`${window.location.origin}/collab/join/${respJson.collabId}`,
 					);
 					setCreated(true);
 				} else {

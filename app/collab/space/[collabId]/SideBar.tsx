@@ -69,7 +69,7 @@ export default function SideBar({ members }: { members: any[] }) {
 			};
 			console.log(reqBody);
 
-			const resp = await fetch("https://emkc.org/api/v2/piston/execute", {
+			const resp = await fetch(`${process.env.NEXT_PUBLIC_API_URI}/execute`, {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
