@@ -7,7 +7,7 @@ const inter = Inter({ subsets: ['latin'] })
 
 export const metadata: Metadata = {
   title: 'ConcUsers',
-  description: 'Instant collaborative code editor',
+  description: 'Instant Collaborative Code Editor',
 }
 
 export default function RootLayout({

@@ -2,6 +2,8 @@
 
 Welcome to ConcUsers, your go-to collaborative code editor for seamless coding with your peers! Share code, collaborate in real-time.
 
+Explore ConcUsers: https://myconcusers.vercel.app/
+
 ## Features
 
 ### Real-time Collaboration
@@ -10,6 +12,8 @@ ConcUsers enables you to code collaboratively in real-time with your team member
 ### Multi-Language Support
 Code in your preferred programming language! ConcUsers supports a wide range of programming languages, ensuring flexibility for all languages.
 
-## Author
+# How To Set Up Locally
 
-Ajitesh <bondlicensedtokillqueen@gmail.com>
+This project consists of two codebases (frontend (this repo) and backend):
+
+Backend Repo: https://github.com/ajitesh/conc-users-backend
