@@ -2,7 +2,7 @@
 
 Welcome to ConcUsers, your go-to collaborative code editor for seamless coding with your peers! Share code, collaborate in real-time.
 
-Explore ConcUsers: https://myconcusers.vercel.app/
+Explore ConcUsers: https://concurrent-users.vercel.app/
 
 ## Features
 
@@ -16,4 +16,4 @@ Code in your preferred programming language! ConcUsers supports a wide range of 
 
 This project consists of two codebases (frontend (this repo) and backend):
 
-Backend Repo: https://github.com/ajitesh/conc-users-backend
+Backend Repo: https://github.com/ADCobra/concurrent-users-backend
