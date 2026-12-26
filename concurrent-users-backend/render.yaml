@@ -1,0 +1,12 @@
+# Render blueprint for the ConcUsers backend (HTTP API + Socket.io on one port).
+# Deploy: push this repo to GitHub, then in Render choose "New +" > "Blueprint"
+# and point it at the repo. No database is required (state is in-memory).
+services:
+  - type: web
+    name: concusers-backend
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    # PORT is injected by Render automatically; the server reads process.env.PORT.
