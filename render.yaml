@@ -1,0 +1,21 @@
+# Render blueprint for the ConcUsers backend (API and live connection on one port).
+# In Render choose "New +" > "Blueprint" and pick this repo. Render asks for the
+# values marked "sync: false". See DEPLOY.md for where they come from.
+services:
+  - type: web
+    name: concusers-backend
+    runtime: node
+    plan: free
+    rootDir: concurrent-users-backend
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: RUNNER
+        value: judge0
+      - key: JUDGE0_URL
+        sync: false
+      - key: JUDGE0_KEY
+        sync: false

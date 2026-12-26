@@ -1,38 +1,19 @@
 "use client";
 import { useEffect, useState } from "react";
-import MonacoEditor, { loader } from "@monaco-editor/react";
-import * as monaco from "monaco-editor";
+import MonacoEditor from "@monaco-editor/react";
 import { MonacoBinding } from "y-monaco";
 import * as Y from "yjs";
-import type { CollabSession } from "@/lib/collab-session";
-import { getCode } from "@/lib/collab-sync";
-
-// Use the bundled editor, so that y-monaco and the editor share one copy of Monaco.
-window.MonacoEnvironment = {
-	getWorker(_id, label) {
-		if (label === "javascript" || label === "typescript") {
-			return new Worker(
-				new URL(
-					"monaco-editor/esm/vs/language/typescript/ts.worker.js",
-					import.meta.url,
-				),
-				{ type: "module" },
-			);
-		}
-		return new Worker(
-			new URL("monaco-editor/esm/vs/editor/editor.worker.js", import.meta.url),
-			{ type: "module" },
-		);
-	},
-};
-loader.config({ monaco });
+import { getCode, type CollabSession } from "@/lib/collab-session";
+import { EDITOR_OPTIONS, monaco, THEME } from "@/lib/monaco";
 
 export default function CodeEditor({
 	session,
 	lang,
+	readOnly,
 }: {
 	session: CollabSession;
 	lang: string;
+	readOnly: boolean;
 }) {
 	const [editor, setEditor] =
 		useState<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -82,7 +63,12 @@ export default function CodeEditor({
 	return (
 		<MonacoEditor
 			language={lang}
-			theme="vs-dark"
+			theme={THEME}
+			options={{
+				...EDITOR_OPTIONS,
+				readOnly,
+				readOnlyMessage: { value: "The host has made you view-only." },
+			}}
 			onMount={(mounted) => setEditor(mounted)}
 		/>
 	);

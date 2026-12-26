@@ -1,35 +1,19 @@
-# ConcUsers - Collaborative Code Editor
+# ConcUsers
 
-Welcome to ConcUsers, your go-to collaborative code editor for seamless coding with your peers! Share code, collaborate in real-time.
+A code editor that several people use at the same time, made for interviews and pair programming.
 
-Explore ConcUsers: https://concurrent-users.vercel.app/
+- Edits merge as people type, with everyone's cursor and name
+- Run JavaScript, Python, C, Rust and Java with shared input and output
+- The host can make people view-only, remove them, or stop new people from joining
+- A problem panel, a shared timer and chat
+- Spaces are saved, and the host can replay the whole session
 
-## Features
-
-### Real-time Collaboration
-ConcUsers enables you to code collaboratively in real-time with your team members or interviewer. Multiple users can edit the same file simultaneously, making it easy to work together on interview problems and solving programming problems.
-
-### Multi-Language Support
-Code in your preferred programming language! ConcUsers supports a wide range of programming languages, ensuring flexibility for all languages.
-
-# How To Set Up Locally
-
-This project consists of two codebases (frontend (this repo) and backend):
-
-Backend Repo: https://github.com/ADCobra/concurrent-users-backend
+## Run it locally
 
 You need Node.js 22.12 or newer.
 
-1. Start the backend. It serves the API and the live connection on port 4000.
-
-   ```bash
-   git clone https://github.com/ADCobra/concurrent-users-backend
-   cd concurrent-users-backend
-   npm install
-   npm start
-   ```
-
-2. In a second terminal, start this app from its own folder.
+1. Start the backend by following `concurrent-users-backend/readme.md`.
+2. In a second terminal, start this app:
 
    ```bash
    npm install
@@ -37,9 +21,7 @@ You need Node.js 22.12 or newer.
    npm run dev
    ```
 
-3. Open http://localhost:3000, create a space, and open its link in another browser to try it with two people.
-
-The backend currently answers every Run with "Code execution is disabled in this deployment." Its `DEPLOY.md` explains how to turn code execution back on safely.
+3. Open http://localhost:3000 and create a space. To try it as a second person, open the invite link in a private window or another browser.
 
 ## Checks
 
@@ -50,6 +32,8 @@ The backend currently answers every Run with "Code execution is disabled in this
 | `npm run typecheck` | Checks the types        |
 | `npm run build`     | Makes a production build |
 
-## How Collaboration Works
+## How it fits together
 
-Each browser keeps its own copy of the code in a [Yjs](https://github.com/yjs/yjs) document, which merges edits made at the same time. The backend passes the changes between browsers through its `send-code-change` event and doesn't store the code, so a space's code is gone once everyone has left it. See `lib/collab-sync.ts` and `lib/collab-session.ts`.
+Each browser keeps its own copy of the code in a [Yjs](https://github.com/yjs/yjs) document, which merges edits made at the same time, including ones made while offline. The backend holds the main copy, saves it, and enforces who can do what. `lib/collab-session.ts` is the connection between the two.
+
+Joining a space stores a token in the browser. That token is what makes someone the host or lets them back in, so clearing the browser's data means joining as a new person.

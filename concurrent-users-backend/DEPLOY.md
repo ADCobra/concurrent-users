@@ -1,77 +1,31 @@
-# Deploying ConcUsers
+# Putting ConcUsers online
 
-Two pieces:
+Deploy the backend first, then the app. This version of each only works with this version of the other.
 
-- **Backend** (this repo) → **Render** (Express API + Socket.io on one port). No database required — state is in-memory.
-- **Frontend** (`conc-users`, the Next.js repo) → **Vercel**.
+## 1. Database
 
-Both Render and Vercel deploy from a Git repo, so each folder needs to be pushed
-to GitHub first.
+Create a free Postgres database at [Neon](https://neon.com) and copy its connection string. Render's own free database is deleted after 30 days, so avoid it for this.
 
----
+## 2. Code runner
 
-## 1. Push both projects to GitHub
+Choose one.
 
-From each project folder:
+- **Judge0 (works with Render).** Subscribe to Judge0 CE on [RapidAPI](https://rapidapi.com/judge0-official/api/judge0-ce) and copy your key. Check the plan's daily limit, because each Run uses one or more requests. Use `JUDGE0_URL=https://judge0-ce.p.rapidapi.com`. On Judge0, Java programs must name their class `Main`.
+- **Docker (needs your own virtual server).** Set `RUNNER=docker` and run `npm run runner:setup`. Each run gets a throwaway container with no network, no access to the server's files, and limits on time, memory and processes. The backend can control Docker, so give it a server with nothing else important on it.
+- **Neither.** Remove `RUNNER`. Everything else works, and the app says that running code is turned off.
 
-```bash
-git init
-git add .
-git commit -m "Prepare for deployment"
-git branch -M main
-git remote add origin https://github.com/<you>/<repo>.git
-git push -u origin main
-```
+Never run people's code directly on the server.
 
-Do this once for the backend repo and once for the frontend repo.
+## 3. Backend on Render
 
-> `.env` and `node_modules` are gitignored, so no secrets are pushed.
+1. In [Render](https://dashboard.render.com), choose **New +**, then **Blueprint**, and pick this repo. It reads `render.yaml`.
+2. Fill in `DATABASE_URL`, `JUDGE0_URL` and `JUDGE0_KEY`.
+3. Open the service's address. You should see `"message":"ConcUsers backend is running"` and `"canRunCode":true`.
 
----
+On the free plan the service sleeps after about 15 minutes without visitors, and the next visit takes up to a minute to wake it. Saved spaces are not affected.
 
-## 2. Deploy the backend to Render
+## 4. App on Vercel
 
-1. Go to <https://render.com> → **New +** → **Blueprint** (uses the included
-   `render.yaml`), or **New +** → **Web Service** and select the backend repo.
-2. If configuring manually: **Build Command** `npm install`,
-   **Start Command** `npm start`, **Runtime** Node.
-3. Deploy. Render assigns a URL like `https://concusers-backend.onrender.com`.
-4. No environment variables are needed. (`PORT` is injected automatically.)
-
-Test it: open the URL — you should see `{"message":"ConcUsers backend is running"}`.
-
-> **Free-tier note:** the service sleeps after ~15 min idle and cold-starts on
-> the next request (first hit takes a few seconds). Because collab state is
-> in-memory, **active rooms are lost whenever the service restarts or sleeps.**
-> Fine for a demo; for persistence you'd add a store (e.g. Redis) later.
-
----
-
-## 3. Deploy the frontend to Vercel
-
-1. Go to <https://vercel.com> → **Add New** → **Project** → import the frontend repo.
-2. Framework preset auto-detects **Next.js**. Leave build settings default.
-3. Under **Environment Variables**, add both (value = your Render URL from step 2):
-
-   | Name                   | Value                                      |
-   | ---------------------- | ------------------------------------------ |
-   | `NEXT_PUBLIC_API_URI`  | `https://concusers-backend.onrender.com`   |
-   | `NEXT_PUBLIC_WS_URI`   | `https://concusers-backend.onrender.com`   |
-
-   Both point at the **same** URL — the HTTP API and Socket.io share one port.
-4. Deploy. Vercel gives you a URL like `https://your-app.vercel.app`.
-
-If you change env vars later, redeploy for them to take effect.
-
----
-
-## Notes
-
-- **Code execution is disabled.** `/execute` returns a "disabled" message. The
-  original endpoint ran arbitrary user code on the server (remote code execution
-  if public). To re-enable safely, sandbox each run (Docker/gVisor) or route to a
-  hosted runner (Judge0 / Piston public API), then restore `api/execute_routes.js`
-  and mount it in `server.js`.
-- **Local development:** run the backend with `npm start` (serves API + WS on
-  port 4000), and the frontend with `npm run dev`. `.env.local` already points at
-  `http://localhost:4000` for both vars.
+1. In [Vercel](https://vercel.com/new), import this repo and set **Root Directory** to `concurrent-users-main`.
+2. Add `NEXT_PUBLIC_API_URI` and `NEXT_PUBLIC_WS_URI`, both set to the backend's address from Render.
+3. Deploy. If you change these values later, deploy again.

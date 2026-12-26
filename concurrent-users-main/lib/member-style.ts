@@ -1,16 +1,20 @@
+import type { Member } from "./collab-session";
+
 const COLORS = [
-	"#f97316",
-	"#22c55e",
-	"#3b82f6",
-	"#ec4899",
-	"#eab308",
-	"#14b8a6",
-	"#a855f7",
-	"#ef4444",
+	"#ff9b71",
+	"#7bd88f",
+	"#8ab4ff",
+	"#ff8fc7",
+	"#ffd866",
+	"#6fdccb",
+	"#c4a1ff",
+	"#ff8a8a",
 ];
 
-export function memberColor(id: number) {
-	return COLORS[id % COLORS.length];
+export function memberColor(id: string) {
+	let hash = 0;
+	for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+	return COLORS[hash % COLORS.length];
 }
 
 /** Escapes text for a quoted CSS string. Names come from other people. */
@@ -21,16 +25,18 @@ export function cssString(text: string) {
 	return `"${escaped}"`;
 }
 
-/** Colours and name labels for the cursors that y-monaco draws. */
-export function cursorStyles(members: { id: number; name: string }[]) {
+/** Colours and name labels for the cursors that y-monaco draws, one per open tab. */
+export function cursorStyles(members: Member[]) {
 	return members
-		.map(({ id, name }) => {
+		.flatMap(({ id, name, clientIds }) => {
 			const color = memberColor(id);
-			return [
-				`.yRemoteSelection-${id} { background-color: ${color}55; }`,
-				`.yRemoteSelectionHead-${id} { border-color: ${color}; }`,
-				`.yRemoteSelectionHead-${id}::after { background-color: ${color}; content: ${cssString(name)}; }`,
-			].join("\n");
+			return clientIds.map((clientId) =>
+				[
+					`.yRemoteSelection-${clientId} { background-color: ${color}55; }`,
+					`.yRemoteSelectionHead-${clientId} { border-color: ${color}; }`,
+					`.yRemoteSelectionHead-${clientId}::after { background-color: ${color}; content: ${cssString(name)}; }`,
+				].join("\n"),
+			);
 		})
 		.join("\n");
 }
