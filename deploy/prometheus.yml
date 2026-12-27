@@ -7,4 +7,4 @@ scrape_configs:
     dns_sd_configs: [{ names: [backend], type: A, port: 4000, refresh_interval: 10s }]
   - job_name: assistant
     authorization: { credentials_file: /etc/prometheus/assistant-token }
-    static_configs: [{ targets: ["assistant:5000"] }]
+    static_configs: [{ targets: ["assistant:5050"] }]

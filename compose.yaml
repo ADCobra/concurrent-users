@@ -24,7 +24,7 @@ services:
       REDIS_URL: redis://redis
       RUNNER: queue
       AMQP_URL: amqp://rabbitmq
-      ASSISTANT_URL: http://assistant:5000
+      ASSISTANT_URL: http://assistant:5050
       ASSISTANT_TOKEN: &assistant-token ${ASSISTANT_TOKEN:-only-for-this-computer}
       METRICS_TOKEN: ${METRICS_TOKEN:-only-for-this-computer}
       TURN_KEY_ID: ${TURN_KEY_ID:-}

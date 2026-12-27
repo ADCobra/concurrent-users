@@ -9,6 +9,9 @@ A code editor that several people use at the same time, made for interviews and 
 - A library of 15 problems with tests, and starter code in every language
 - Notes and a scorecard that only hosts see. They download as one file with the final code
 - A private host link, which opens the space as its host on any device
+- An optional AI assistant that suggests follow-up questions and drafts the scorecard, for hosts only
+- A speed check that shows how a solution's time and memory grow with its input
+- An [MCP](https://modelcontextprotocol.io) address, so that a host's own AI assistant can write problems in the space
 - The host can make people view-only, remove them, or stop new people from joining
 - A shared timer, chat, and a replay of the whole session for the host
 
@@ -40,7 +43,7 @@ Browsers only allow the microphone on `https` pages and on `localhost`. Voice ca
 
 ## How it fits together
 
-Each browser keeps its own copy of the code in a [Yjs](https://github.com/yjs/yjs) document, which merges edits made at the same time, including ones made while offline. The backend holds the main copy, saves it, and enforces who can do what. `lib/collab-session.ts` is the connection between the two. Notes and the scorecard are in a second document, which the backend only sends to hosts.
+Each browser keeps its own copy of the code in a [Yjs](https://github.com/yjs/yjs) document, which merges edits made at the same time, including ones made while offline. The backend holds the main copy, saves it, and enforces who can do what. `lib/collab-session.ts` is the connection between the two. Notes, the scorecard and the assistant's answers are in a second document, which the backend only sends to hosts.
 
 Joining a space stores a token in the browser, and that token is what makes someone the host or lets them back in. The host link carries the host's token after its `#`, a part of the address that browsers don't send to servers. Replacing the link in the app gives the host a new token and signs out every other device that used the old one. Anyone else who clears their browser's data joins as a new person.
 

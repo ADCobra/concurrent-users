@@ -40,3 +40,15 @@ Calls connect people's browsers directly. That works on most home networks, but 
 2. In Render, open the backend's **Environment** and add `TURN_KEY_ID` (the key's ID) and `TURN_KEY_API_TOKEN` (its secret).
 
 The first 1,000 GB are free, and after that Cloudflare [charges $0.05 per GB](https://developers.cloudflare.com/realtime/turn/faq/). Only calls that can't connect directly use the relay.
+
+## 6. The AI assistant (optional)
+
+1. In Render, choose **New +**, then **Web Service**, and pick this repo. Set **Root Directory** to `concurrent-users-assistant` and **Language** to Docker.
+2. Add `MODEL` (such as `anthropic:claude-opus-5-6`), that provider's key, `ASSISTANT_TOKEN` (a random text), `BACKEND_URL` (the backend's address) and `PORT=5050`.
+3. In the backend's **Environment**, add the same `ASSISTANT_TOKEN`, and `ASSISTANT_URL` with the assistant's address.
+
+A host can ask 20 things an hour in each space. Set a spending limit with your provider too.
+
+## 7. More than one backend (optional)
+
+One backend takes [about 2,400 people](../deploy/PERFORMANCE.md), so you probably don't need this. If you do, `compose.yaml` shows what it takes, and [`deploy`](../deploy/README.md) explains it. The backends need the same `DATABASE_URL` and `REDIS_URL`, and a load balancer that sends everyone with the same `space` in the address to the same backend.

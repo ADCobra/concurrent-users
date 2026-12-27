@@ -1,5 +1,5 @@
 """
-Short made-up interviews with the ratings a person would give them.
+Short made-up interviews with the ratings that we would expect.
 
 They are a starting point. Add interviews you have scored yourself, because agreeing with your
 own judgement is what matters. "expected" may leave out areas that people could argue about.

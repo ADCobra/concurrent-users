@@ -7,5 +7,5 @@ COPY assistant ./assistant
 RUN pip install --no-cache-dir ".[$PROVIDERS]"
 USER nobody
 ENV HOST=0.0.0.0
-EXPOSE 5000
+EXPOSE 5050
 CMD ["python", "-m", "assistant"]
