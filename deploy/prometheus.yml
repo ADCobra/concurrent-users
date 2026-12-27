@@ -1,0 +1,10 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: backend
+    authorization: { credentials_file: /etc/prometheus/metrics-token }
+    dns_sd_configs: [{ names: [backend], type: A, port: 4000, refresh_interval: 10s }]
+  - job_name: assistant
+    authorization: { credentials_file: /etc/prometheus/assistant-token }
+    static_configs: [{ targets: ["assistant:5000"] }]

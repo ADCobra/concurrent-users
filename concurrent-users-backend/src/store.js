@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_space ON events(space_id, id);
 `;
 
+/** Any number will do, as long as nothing else in this database uses it. */
+const SCHEMA_LOCK = 71_402_113;
+
 /** Postgres can't keep these characters, which a program's output may have. */
 const cleanText = (text) => text.replaceAll('\0', '').toWellFormed();
 const toJson = (value) => JSON.stringify(value, (key, part) => (typeof part === 'string' ? cleanText(part) : part));
@@ -36,12 +39,12 @@ async function connect({ databaseUrl, dataDir }) {
         const pool = new Pool({ connectionString: databaseUrl, max: 5 });
         // Hosted databases drop idle connections; the pool replaces them.
         pool.on('error', (e) => console.error('Idle database connection failed:', e.message));
-        return { query: (sql, params) => pool.query(sql, params), close: () => pool.end() };
+        return { query: (sql, params) => pool.query(sql, params), exec: (sql) => pool.query(sql), close: () => pool.end() };
     }
     const { PGlite } = require('@electric-sql/pglite');
     if (dataDir) fs.mkdirSync(path.dirname(dataDir), { recursive: true });
     const db = await PGlite.create(dataDir);
-    return { query: (sql, params) => db.query(sql, params), close: () => db.close() };
+    return { query: (sql, params) => db.query(sql, params), exec: (sql) => db.exec(sql), close: () => db.close() };
 }
 
 /**
@@ -53,9 +56,8 @@ async function connect({ databaseUrl, dataDir }) {
  */
 async function openStore(options = {}) {
     const db = await connect(options);
-    for (const statement of SCHEMA.split(';').filter((s) => s.trim())) {
-        await db.query(statement);
-    }
+    // Servers that start together take turns, because Postgres can't create the same table twice at once.
+    await db.exec(`BEGIN; SELECT pg_advisory_xact_lock(${SCHEMA_LOCK}); ${SCHEMA} COMMIT;`);
 
     return {
         async createSpace(id, settings, now) {
@@ -69,8 +71,9 @@ async function openStore(options = {}) {
             return rows[0] ?? null;
         },
 
-        async saveSettings(id, settings) {
-            await db.query('UPDATE spaces SET settings = $2 WHERE id = $1', [id, toJson(settings)]);
+        /** Leaves the settings that aren't in `changes` as they are. */
+        async mergeSettings(id, changes) {
+            await db.query('UPDATE spaces SET settings = settings || $2::jsonb WHERE id = $1', [id, toJson(changes)]);
         },
 
         async touchSpace(id, now) {

@@ -13,32 +13,73 @@ const PYTHON = 'python:3.12-alpine';
 const RUST = 'rust:1-slim';
 const JAVA = 'eclipse-temurin:21-jdk';
 
-const compiled = (command) =>
-    `timeout -s KILL ${COMPILE_SECONDS} ${command} 1>&2 || exit ${COMPILE_FAILED}; timeout -s KILL ${RUN_SECONDS} ./program`;
+const compile = (command) => `timeout -s KILL ${COMPILE_SECONDS} ${command} 1>&2 || exit ${COMPILE_FAILED}`;
 
 const LANGUAGES = {
-    javascript: { image: NODE, file: 'main.js', script: `timeout -s KILL ${RUN_SECONDS} node main.js` },
-    python: { image: PYTHON, file: 'main.py', script: `timeout -s KILL ${RUN_SECONDS} python -u main.py` },
-    c: { image: RUST, file: 'main.c', script: compiled('gcc -O1 -o program main.c -lm') },
-    rust: { image: RUST, file: 'main.rs', script: compiled('rustc -A warnings -C opt-level=1 -o program main.rs') },
+    javascript: { image: NODE, file: 'main.js', run: 'node main.js' },
+    python: { image: PYTHON, file: 'main.py', run: 'python -u main.py' },
+    c: { image: RUST, file: 'main.c', prepare: compile('gcc -O1 -o program main.c -lm'), run: './program' },
+    rust: {
+        image: RUST,
+        file: 'main.rs',
+        prepare: compile('rustc -A warnings -C opt-level=1 -o program main.rs'),
+        run: './program',
+    },
     // Java compiles and runs in one step, so it gets longer.
     java: {
         image: JAVA,
         file: 'Main.java',
-        script: `timeout -s KILL ${RUN_SECONDS * 2} java -Xmx256m -XX:TieredStopAtLevel=1 Main.java`,
+        run: 'java -Xmx256m -XX:TieredStopAtLevel=1 Main.java',
+        seconds: RUN_SECONDS * 2,
     },
 };
 
 const IMAGES = [...new Set(Object.values(LANGUAGES).map(({ image }) => image))];
 
+/** Prints the most memory each process has had, apart from this script's own. */
+const SHOW_MEMORY = `awk '/^Name/ { name = $2 }
+/^VmHWM/ && name !~ /^(sh|dash|awk|sleep|timeout|docker-init)$/ { print $2 }' /proc/[0-9]*/status 2>/dev/null`;
+
+/**
+ * Wraps a command to also report the processor time and memory it used, as the last line of
+ * stderr. Memory is read many times a second, so it is missing for programs that finish at
+ * once. What the program prints is thrown away, apart from the start of its errors.
+ */
+const measured = (command, marker) => `
+(while :; do ${SHOW_MEMORY}; sleep 0.02; done) > memory &
+times > before
+${command} > /dev/null 2> errors; code=$?
+times > after
+kill $!
+head -c 4000 errors >&2
+most=$(sort -n memory | tail -n 1)
+echo "
+${marker} $(tail -n 1 before) $(tail -n 1 after) $most" >&2
+exit $code`;
+
+/**
+ * Reads that line, which looks like "marker 0m1.50s 0m0.10s 0m1.62s 0m0.11s 45120". The times
+ * are what all programs so far took, in their own code and in the system's, before and after.
+ */
+function readMeasurements(stderr, marker) {
+    const line = stderr.split('\n').find((text) => text.startsWith(marker));
+    const times = [...(line ?? '').matchAll(/(\d+)m([\d.]+)s/g)].map(([, minutes, seconds]) => minutes * 60 + Number(seconds));
+    const memory = Number(line?.split(' ').at(-1));
+    const [before, systemBefore, after, systemAfter] = times;
+    const seconds = times.length === 4 ? Math.max(0, after + systemAfter - before - systemBefore) : null;
+    return { seconds, memoryKb: memory || null };
+}
+
 /**
  * Runs each program in its own throwaway container, with no network, no access to
  * this machine's files, no privileges, and limits on time, memory and processes.
  */
-function runInDocker({ language, code, stdin }) {
-    const { image, file, script } = LANGUAGES[language];
+function runInDocker({ language, code, stdin, measure = false }) {
+    const { image, file, prepare = ':', run, seconds = RUN_SECONDS } = LANGUAGES[language];
     const name = `concusers-${randomUUID()}`;
     const source = Buffer.from(`${code}\n`);
+    const limited = `timeout -s KILL ${seconds} ${run}`;
+    const script = `${prepare}; ${measure ? measured(limited, name) : limited}`;
     // The container's stdin carries the source first, then the program's own input.
     const command = `cd /box && dd of=${file} bs=${source.length} count=1 iflag=fullblock 2>/dev/null; ${script}`;
 
@@ -95,7 +136,8 @@ function runInDocker({ language, code, stdin }) {
             if (stopped === 'output') status = 'output-limit';
             else if (stopped || exitCode === KILLED) status = 'limit';
             else if (exitCode === COMPILE_FAILED) status = 'compile-error';
-            resolve({ status, stdout, stderr, exitCode });
+            if (measure) resolve({ status, stdout, stderr, exitCode, ...readMeasurements(stderr, name) });
+            else resolve({ status, stdout, stderr, exitCode });
         });
     });
 }

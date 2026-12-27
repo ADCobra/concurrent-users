@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { randomBytes } = require('node:crypto');
+const { createHash, randomBytes, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -353,8 +353,11 @@ it('keeps everything after a restart', async () => {
 it('opens spaces saved by earlier versions', async () => {
     const store = await openStore({ databaseUrl: process.env.TEST_DATABASE_URL });
     const server = await startServer({ store });
-    const { body: { collabId, token } } = await server.post('/collab/createRoom', { name: 'Hanna' });
-    await store.saveSettings(collabId, { joining: 'viewer', problem: 'Old', timer: null });
+    const collabId = randomUUID();
+    const token = randomUUID();
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    await store.createSpace(collabId, { joining: 'viewer', problem: 'Old', timer: null }, Date.now());
+    await store.addParticipant({ id: randomUUID(), spaceId: collabId, tokenHash, name: 'Hanna', role: 'host' });
     await store.addEvent(collabId, { at: 1, kind: 'run', data: { by: 'Hanna', language: 'c', ok: true, output: 'a\0b' } });
     const host = await server.connect(collabId, token);
     await until(() => host.state);

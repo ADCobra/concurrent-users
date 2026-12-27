@@ -24,6 +24,7 @@ export default function People({
 	voice,
 	myId,
 	isHost,
+	canAssist,
 	joining,
 	onChange,
 }: {
@@ -32,6 +33,7 @@ export default function People({
 	voice: VoiceControls;
 	myId: string;
 	isHost: boolean;
+	canAssist: boolean;
 	joining: Joining;
 	onChange: (event: string, payload: unknown) => void;
 }) {
@@ -121,6 +123,12 @@ export default function People({
 					);
 				})}
 			</ul>
+			{!isHost && canAssist && (
+				<p className="border-t-2 pt-4 text-sm leading-snug text-muted-foreground">
+					Hosts can ask an AI model about the code and the test results. It doesn&apos;t get names or
+					the chat.
+				</p>
+			)}
 			{isHost && (
 				<label className="flex items-center justify-between border-t-2 pt-4 text-sm font-medium">
 					New people

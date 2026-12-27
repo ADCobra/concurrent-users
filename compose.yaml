@@ -1,0 +1,109 @@
+# Everything behind the app, the way it would run on several servers. The app itself
+# doesn't need this: without it, one backend does all the work. See deploy/README.md.
+#
+#   docker compose up --build
+#   docker compose --profile monitoring up --build    also Prometheus and Grafana
+#
+# The passwords here are for your own computer. Nothing but the ports below can be
+# reached from outside, and those only from this computer.
+name: conc-users
+
+services:
+  balancer:
+    image: nginx:alpine
+    ports: ["127.0.0.1:${PORT:-4000}:4000"]
+    volumes: ["./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on:
+      backend: { condition: service_healthy }
+
+  backend:
+    build: { context: concurrent-users-backend, target: backend }
+    deploy: { replicas: 2 }
+    environment:
+      DATABASE_URL: postgresql://postgres:local@postgres/postgres
+      REDIS_URL: redis://redis
+      RUNNER: queue
+      AMQP_URL: amqp://rabbitmq
+      ASSISTANT_URL: http://assistant:5000
+      ASSISTANT_TOKEN: &assistant-token ${ASSISTANT_TOKEN:-only-for-this-computer}
+      METRICS_TOKEN: ${METRICS_TOKEN:-only-for-this-computer}
+      TURN_KEY_ID: ${TURN_KEY_ID:-}
+      TURN_KEY_API_TOKEN: ${TURN_KEY_API_TOKEN:-}
+    healthcheck:
+      test: wget -qO /dev/null http://127.0.0.1:4000/
+      interval: 5s
+      start_period: 20s
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  # Runs people's programs, each in a container of its own. It's the only service that can
+  # start containers, which amounts to full control of this computer.
+  worker:
+    build: { context: concurrent-users-backend, target: worker }
+    environment:
+      AMQP_URL: amqp://rabbitmq
+      WORKER_RUNNER: docker
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    # Time to finish what is running.
+    stop_grace_period: 45s
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+
+  assistant:
+    build:
+      context: concurrent-users-assistant
+      args: { PROVIDERS: "${PROVIDERS:-anthropic,openai,google}" }
+    environment:
+      MODEL: ${MODEL:-demo}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      ASSISTANT_TOKEN: *assistant-token
+      BACKEND_URL: http://backend:4000
+
+  postgres:
+    image: postgres:17-alpine
+    environment: { POSTGRES_PASSWORD: local }
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck: { test: pg_isready -U postgres, interval: 3s, retries: 20 }
+
+  # Only passes messages on and counts, so it has nothing to keep.
+  redis:
+    image: redis:8-alpine
+    command: redis-server --save "" --appendonly no
+    healthcheck: { test: redis-cli ping, interval: 3s, retries: 20 }
+
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    healthcheck: { test: rabbitmq-diagnostics -q ping, interval: 5s, timeout: 10s, retries: 20 }
+
+  prometheus:
+    image: prom/prometheus
+    profiles: [monitoring]
+    ports: ["127.0.0.1:9090:9090"]
+    volumes: ["./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    configs: [{ source: metrics-token, target: /etc/prometheus/metrics-token }, { source: assistant-token, target: /etc/prometheus/assistant-token }]
+
+  grafana:
+    image: grafana/grafana-oss
+    profiles: [monitoring]
+    ports: ["127.0.0.1:3030:3000"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/concusers.json
+    volumes:
+      - ./deploy/grafana/provisioning.yml:/etc/grafana/provisioning/dashboards/concusers.yml:ro
+      - ./deploy/grafana/datasource.yml:/etc/grafana/provisioning/datasources/concusers.yml:ro
+      - ./deploy/grafana/concusers.json:/var/lib/grafana/dashboards/concusers.json:ro
+    depends_on: [prometheus]
+
+configs:
+  metrics-token: { content: "${METRICS_TOKEN:-only-for-this-computer}" }
+  assistant-token: { content: "${ASSISTANT_TOKEN:-only-for-this-computer}" }
+
+volumes:
+  postgres:

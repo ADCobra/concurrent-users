@@ -59,7 +59,7 @@ function createJudge0Runner({ url, key }) {
         return id;
     }
 
-    return async function runOnJudge0({ language, code, stdin }) {
+    return async function runOnJudge0({ language, code, stdin, measure = false }) {
         const result = await request('/submissions?base64_encoded=true&wait=true', {
             method: 'POST',
             body: JSON.stringify({
@@ -79,6 +79,7 @@ function createJudge0Runner({ url, key }) {
             stdout: decode(result.stdout),
             stderr: decode(id === 6 ? result.compile_output : result.stderr) || (status === 'error' ? decode(result.message) : ''),
             exitCode: result.exit_code ?? null,
+            ...(measure && { seconds: Number(result.time) || 0, memoryKb: result.memory ?? null }),
         };
     };
 }

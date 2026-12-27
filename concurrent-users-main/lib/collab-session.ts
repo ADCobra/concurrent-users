@@ -42,6 +42,19 @@ export type Run = {
 	error?: string | null;
 	tests: TestResult[];
 };
+/** How a solution slows down as its input gets larger. */
+export type Growth = {
+	running: boolean;
+	by: string;
+	language: string;
+	/** What the input is counted in, such as "numbers". Missing until it's done. */
+	unit?: string;
+	/** What it came to, in words. */
+	summary?: string;
+	/** Why it couldn't be measured. */
+	error?: string | null;
+	points: { size: number; seconds: number; memoryKb?: number | null }[];
+};
 /** A ready-made problem that hosts can use. */
 export type LibraryProblem = {
 	id: string;
@@ -63,6 +76,9 @@ export type SpaceState = {
 	tests: TestCase[];
 	timer: Timer | null;
 	run: Run | null;
+	/** Only hosts get these two. */
+	growth?: Growth | null;
+	canMeasureGrowth?: boolean;
 	call: CallPeer[];
 	/** The server's clock, because the timer runs on it. */
 	now: number;
@@ -74,9 +90,13 @@ type Copy = { update: ArrayBuffer; stateVector: ArrayBuffer };
 type JoinReply = Reply &
 	Copy & {
 		myId: string;
+		canEdit: boolean;
 		chat: ChatMessage[];
 		canRunCode: boolean;
+		/** Whether hosts can ask an AI model about the interview. */
+		canAssist: boolean;
 	};
+type JoinInfo = Pick<JoinReply, "myId" | "canRunCode" | "canAssist" | "chat">;
 
 const REMOTE = "remote";
 // The backend refuses larger edits.
@@ -87,7 +107,7 @@ type Options = {
 	/** Asked for on every connection, because a host can replace their access. */
 	getToken: () => string;
 	onStatus: (status: ConnectionStatus) => void;
-	onJoined: (info: { myId: string; canRunCode: boolean; chat: ChatMessage[] }) => void;
+	onJoined: (info: JoinInfo) => void;
 	onState: (state: SpaceState) => void;
 	onChat: (message: ChatMessage) => void;
 	/** This person can't be in the space, for example because they were removed. */
@@ -108,7 +128,10 @@ export function startCollabSession(options: Options) {
 	/** The hosts' notes and scorecard. Stays empty for everyone else. */
 	const hostDoc = new Y.Doc();
 	const awareness = new Awareness(doc);
-	const socket = io(`${process.env.NEXT_PUBLIC_WS_URI}/`);
+	const socket = io(`${process.env.NEXT_PUBLIC_WS_URI}/`, {
+		// Lets a load balancer send everyone in a space to the same server, which is fastest.
+		query: { space: collabId },
+	});
 	let joined = false;
 	let myId = "";
 	let otherTabs = new Set<number>();
@@ -116,6 +139,7 @@ export function startCollabSession(options: Options) {
 	/** Keeps a document in step with the backend's copy, through one kind of event. */
 	function syncDoc(target: Y.Doc, event: "edit" | "host-edit") {
 		let isOpen = false;
+		let wasOpen = false;
 		let hasUnsentEdits = false;
 
 		const push = async (update: Uint8Array) => {
@@ -145,14 +169,18 @@ export function startCollabSession(options: Options) {
 			get isOpen() {
 				return isOpen;
 			},
-			/** Takes in what this copy missed, then sends what the backend's copy missed. */
-			open({ update, stateVector }: Copy) {
+			/**
+			 * Takes in what this copy missed, then sends what the backend's copy missed. That can
+			 * be more than unsent edits, if the backend stopped before it saved the last ones.
+			 */
+			open({ update, stateVector }: Copy, canEdit: boolean) {
 				Y.applyUpdate(target, new Uint8Array(update), REMOTE);
 				isOpen = true;
-				if (hasUnsentEdits) {
+				if (hasUnsentEdits || (wasOpen && canEdit)) {
 					hasUnsentEdits = false;
 					void push(Y.encodeStateAsUpdate(target, new Uint8Array(stateVector)));
 				}
+				wasOpen = true;
 			},
 			close() {
 				isOpen = false;
@@ -163,10 +191,14 @@ export function startCollabSession(options: Options) {
 	const hostEdits = syncDoc(hostDoc, "host-edit");
 
 	/** Asks the backend to do something, and resolves to its answer. */
-	async function request<T>(event: string, payload?: unknown): Promise<Reply & Partial<T>> {
+	async function request<T>(
+		event: string,
+		payload?: unknown,
+		timeoutMs = 30_000,
+	): Promise<Reply & Partial<T>> {
 		if (!joined) return { ok: false, error: "offline" } as Reply & Partial<T>;
 		try {
-			return await socket.timeout(30_000).emitWithAck(event, payload);
+			return await socket.timeout(timeoutMs).emitWithAck(event, payload);
 		} catch {
 			return { ok: false, error: "offline" } as Reply & Partial<T>;
 		}
@@ -176,7 +208,7 @@ export function startCollabSession(options: Options) {
 		const reply = await request<Copy>("host-sync", {
 			stateVector: Y.encodeStateVector(hostDoc),
 		});
-		if (reply.ok) hostEdits.open(reply as Copy);
+		if (reply.ok) hostEdits.open(reply as Copy, true);
 	}
 
 	const sendCursor = () => {
@@ -204,7 +236,7 @@ export function startCollabSession(options: Options) {
 			}
 			joined = true;
 			myId = reply.myId;
-			edits.open(reply);
+			edits.open(reply, reply.canEdit);
 			options.onJoined(reply);
 			options.onStatus("connected");
 		});

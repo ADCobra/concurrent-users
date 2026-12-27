@@ -7,6 +7,8 @@ export const getInput = (doc: Y.Doc) => doc.getText("input");
 export const getSettings = (doc: Y.Doc) => doc.getMap<unknown>("settings");
 export const getNotes = (hostDoc: Y.Doc) => hostDoc.getText("notes");
 export const getScorecard = (hostDoc: Y.Doc) => hostDoc.getMap<unknown>("scorecard");
+/** The last answer of each kind. See assistant.ts. */
+export const getAnswers = (hostDoc: Y.Doc) => hostDoc.getMap<unknown>("assistant");
 
 /** Changes the language, and the starter code with it if nobody has edited that yet. */
 export function switchLanguage(

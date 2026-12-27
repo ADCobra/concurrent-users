@@ -6,9 +6,14 @@ const { createRunner } = require('../src/runner');
 const { openStore } = require('../src/store');
 
 /** Starts a server on a free port. Set TEST_DATABASE_URL to test against Postgres. */
-async function startServer({ store, execute = null } = {}) {
+async function startServer({ store, execute = null, ...options } = {}) {
     store ??= await openStore({ databaseUrl: process.env.TEST_DATABASE_URL });
-    const app = createServer({ store, runner: createRunner(execute), getIceServers: createIceServers() });
+    const app = createServer({
+        store,
+        runner: createRunner(execute),
+        getIceServers: createIceServers(),
+        ...options,
+    });
     await new Promise((resolve) => app.server.listen(0, resolve));
     const url = `http://127.0.0.1:${app.server.address().port}`;
     const clients = [];

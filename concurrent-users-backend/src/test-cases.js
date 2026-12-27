@@ -1,5 +1,6 @@
 const { randomUUID } = require('crypto');
 
+const MAX_PROBLEM_LENGTH = 20_000;
 const MAX_TESTS = 20;
 const MAX_TEXT_LENGTH = 10_000;
 const MAX_TOTAL_LENGTH = 100_000;
@@ -70,4 +71,4 @@ async function runWithTests({ runner, language, code, input, tests, onProgress }
     return results;
 }
 
-module.exports = { cleanTests, matches, runWithTests, MAX_TESTS };
+module.exports = { cleanTests, matches, runWithTests, MAX_PROBLEM_LENGTH, MAX_TESTS, MAX_TEXT_LENGTH };

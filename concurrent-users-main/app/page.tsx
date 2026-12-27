@@ -91,6 +91,11 @@ const QUESTIONS = [
 			"The problem, the code, the chat, and the tests you leave visible. For a hidden test they only see whether it passed. Your notes, your scorecard and the replay are only for hosts.",
 	},
 	{
+		question: "Does an AI judge anyone?",
+		answer:
+			"No. Where it's set up, a host can ask an AI model for follow-up questions, or for a first draft of the scorecard. It gets the problem, the code and the test results, but no names, chat or notes. The host decides what to do with it, and everyone in the space is told that it's there.",
+	},
+	{
 		question: "Is the call recorded?",
 		answer: "No. The replay has every edit, run and chat message, but no sound.",
 	},

@@ -3,32 +3,39 @@ import { useState } from "react";
 import { Check, Lock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { panelProps, Tabs } from "@/components/ui/tabs";
-import type { CollabSession, Run, TestCase } from "@/lib/collab-session";
+import type { CollabSession, Growth, Run, TestCase } from "@/lib/collab-session";
 import { findLanguage } from "@/lib/languages";
 import { useSharedText } from "@/lib/shared-text";
 import { getInput } from "@/lib/space-doc";
 import { cn } from "@/lib/utils";
+import Speed from "./Speed";
 
-type Tab = "tests" | "input";
+type Tab = "tests" | "input" | "speed";
 
-/** The tests, and a place to try the program with any input. */
+/** The tests, a place to try the program with any input, and for hosts how fast it is. */
 export default function Results({
 	session,
 	tests,
 	run,
+	growth,
+	canMeasureGrowth,
 	isHost,
 	canEdit,
 	canRun,
 	onEditTests,
+	onMeasureGrowth,
 	className,
 }: {
 	session: CollabSession;
 	tests: TestCase[];
 	run: Run | null;
+	growth: Growth | null;
+	canMeasureGrowth: boolean;
 	isHost: boolean;
 	canEdit: boolean;
 	canRun: boolean;
 	onEditTests: () => void;
+	onMeasureGrowth: () => void;
 	className?: string;
 }) {
 	const [chosenTab, setChosenTab] = useState<Tab | null>(null);
@@ -45,9 +52,12 @@ export default function Results({
 					tabs={[
 						{ id: "tests", label: "Tests" },
 						{ id: "input", label: "Input and output" },
+						...(isHost
+							? [{ id: "speed" as const, label: <>Speed <Lock className="h-3.5 w-3.5" aria-label="(only for hosts)" /></> }]
+							: []),
 					]}
 				/>
-				<Summary run={run} count={tests.length} />
+				{tab !== "speed" && <Summary run={run} count={tests.length} />}
 				{isHost && tab === "tests" && tests.length > 0 && (
 					<Button size="sm" variant="ghost" className="ml-auto" onClick={onEditTests}>
 						Edit tests
@@ -57,6 +67,13 @@ export default function Results({
 			<div {...panelProps("results", tab)} className="min-h-0 flex-1 overflow-auto p-4">
 				{!canRun ? (
 					<p className="text-muted-foreground">Running code is turned off on this server.</p>
+				) : tab === "speed" ? (
+					<Speed
+						growth={growth}
+						canMeasure={canMeasureGrowth}
+						isBusy={Boolean(run?.running || growth?.running)}
+						onMeasure={onMeasureGrowth}
+					/>
 				) : tab === "input" ? (
 					<InputAndOutput session={session} run={run} canEdit={canEdit} hasTests={tests.length > 0} />
 				) : tests.length ? (

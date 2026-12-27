@@ -1,23 +1,62 @@
 const express = require('express');
 const cors = require('cors');
-const { cleanName, createLimiter } = require('./limits');
+const { cleanName } = require('./limits');
+const { createMcpEndpoint } = require('./mcp');
+const { readToken, requireToken } = require('./tokens');
+const { addDocs } = require('./openapi');
 
-function createHttpApp({ spaces, store, runner }) {
+const MINUTE_MS = 60_000;
+
+/** @param env has ASSISTANT_TOKEN and METRICS_TOKEN. What needs one that is missing is left out. */
+function createHttpApp({ spaces, store, runner, cluster, metrics, env }) {
     const app = express();
     // Render and similar hosts put one proxy in front, which passes on the visitor's address.
     app.set('trust proxy', 1);
     app.use(cors());
-    app.use(express.json({ limit: '10kb' }));
+    app.use((req, res, next) => {
+        const done = metrics.httpSeconds.startTimer({ method: req.method });
+        // The route and not the address, which has ids of spaces in it.
+        res.on('finish', () => done({ route: req.route?.path ?? 'other', status: res.statusCode }));
+        next();
+    });
 
-    const allowEntry = createLimiter(60, 60_000);
-    const limitEntry = (req, res, next) => {
-        if (allowEntry(req.ip)) next();
+    const limit = (name, max) => async (req, res, next) => {
+        if (await cluster.allow(`${name}:${req.ip}`, max, MINUTE_MS)) next();
         else res.status(429).json({ error: 'too-many-requests' });
     };
+    const limitEntry = limit('entry', 60);
 
     app.get('/', (req, res) => {
         res.json({ message: 'ConcUsers backend is running', canRunCode: runner.enabled });
     });
+    addDocs(app);
+
+    if (env.METRICS_TOKEN) {
+        app.get('/metrics', requireToken(env.METRICS_TOKEN), async (req, res) => {
+            res.type(metrics.registry.contentType).send(await metrics.registry.metrics());
+        });
+    }
+
+    // Lets the assistant try the code with other inputs. See ../concurrent-users-assistant.
+    if (env.ASSISTANT_TOKEN) {
+        app.post(
+            '/internal/run',
+            requireToken(env.ASSISTANT_TOKEN),
+            express.json({ limit: '1mb' }),
+            async (req, res) => {
+                const { language, code, stdin } = req.body ?? {};
+                if (typeof code !== 'string' || typeof stdin !== 'string') {
+                    return res.status(400).json({ error: 'bad-request' });
+                }
+                const { status, output } = await runner.run({ language, code, stdin });
+                res.json({ status, output });
+            }
+        );
+    }
+
+    app.all('/mcp', limit('mcp', 120), express.json({ limit: '1mb' }), createMcpEndpoint({ spaces, store }));
+
+    app.use(express.json({ limit: '10kb' }));
 
     app.post('/collab/createRoom', limitEntry, async (req, res) => {
         const name = cleanName(req.body?.name);
@@ -48,15 +87,14 @@ function createHttpApp({ spaces, store, runner }) {
     app.get('/collab/playback/:id', limitEntry, async (req, res) => {
         const space = await spaces.get(req.params.id);
         if (!space) return res.status(404).json({ error: 'not-found' });
-        const token = req.get('Authorization')?.replace(/^Bearer /, '') ?? '';
-        const participant = await spaces.authenticate(space, token);
+        const participant = await spaces.authenticate(space, readToken(req));
         if (participant?.role !== 'host') return res.status(403).json({ error: 'host-only' });
         await space.saveEdits();
         const events = await store.getEvents(space.id);
         res.json({
             events: events
-                // Hosts may show a replay to other people, so it leaves out their notes.
-                .filter(({ kind }) => kind !== 'host-edit')
+                // Hosts may show a replay to other people, so it leaves out what only they see.
+                .filter(({ kind }) => !['host-edit', 'growth'].includes(kind))
                 .map(({ update, ...event }) => ({
                     ...event,
                     update: update ? Buffer.from(update).toString('base64') : null,

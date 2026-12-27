@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { panelProps, Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/use-toast";
 import { describeError, getPlayback } from "@/lib/api";
+import { useAssistant } from "@/lib/assistant";
 import { accessKey, readStored, writeStored } from "@/lib/browser-storage";
 import {
 	startCollabSession,
@@ -25,6 +26,7 @@ import { cursorStyles } from "@/lib/member-style";
 import { buildReport } from "@/lib/report";
 import { getCode, getNotes, getScorecard, getSettings } from "@/lib/space-doc";
 import { useVoiceCall } from "@/lib/use-voice-call";
+import Assistant from "./Assistant";
 import CallControl from "./CallControl";
 import Chat from "./Chat";
 import InviteDialog from "./InviteDialog";
@@ -58,16 +60,17 @@ const REFUSED_ACTIONS: Record<string, string> = {
 	offline: "You're offline. Try again when you're connected.",
 	"space-full": "This space is full. Start a new one to keep going.",
 	"too-fast": "That was a lot at once. Wait a few seconds, then try again.",
+	"already-running": "Something is running in this space already. Try again in a moment.",
 };
 
-const NotesLabel = () => (
+const HostsOnly = ({ children }: { children: string }) => (
 	<>
-		Notes
+		{children}
 		<Lock className="h-3.5 w-3.5" aria-label="(only for hosts)" />
 	</>
 );
 
-type SideTab = "people" | "chat" | "notes";
+type SideTab = "people" | "chat" | "notes" | "assistant";
 type OpenDialog = "invite" | "library" | "tests";
 
 export default function Space({ collabId }: { collabId: string }) {
@@ -77,7 +80,7 @@ export default function Space({ collabId }: { collabId: string }) {
 	/** Goes up when this copy of the space has to be thrown away and fetched again. */
 	const [attempt, setAttempt] = useState(0);
 	const [status, setStatus] = useState<ConnectionStatus>("connecting");
-	const [me, setMe] = useState({ id: "", canRunCode: false });
+	const [me, setMe] = useState({ id: "", canRunCode: false, canAssist: false });
 	const [space, setSpace] = useState<SpaceState | null>(null);
 	const [clockOffset, setClockOffset] = useState(0);
 	const [chat, setChat] = useState<ChatMessage[]>([]);
@@ -93,6 +96,7 @@ export default function Space({ collabId }: { collabId: string }) {
 		[toast],
 	);
 	const voice = useVoiceCall(session, showProblem);
+	const assistant = useAssistant(session);
 
 	useEffect(() => {
 		const announceChanges = (state: SpaceState) => {
@@ -113,8 +117,8 @@ export default function Space({ collabId }: { collabId: string }) {
 			collabId,
 			getToken: () => (token = readStored(accessKey(collabId))) ?? "",
 			onStatus: setStatus,
-			onJoined: ({ myId, canRunCode, chat: messages }) => {
-				setMe({ id: myId, canRunCode });
+			onJoined: ({ myId, canRunCode, canAssist, chat: messages }) => {
+				setMe({ id: myId, canRunCode, canAssist });
 				setChat(messages);
 				setSession(newSession);
 			},
@@ -246,7 +250,7 @@ export default function Space({ collabId }: { collabId: string }) {
 								starters={space.starters}
 								canEdit={canEdit}
 								canRun={me.canRunCode}
-								isRunning={Boolean(run?.running)}
+								isRunning={Boolean(run?.running || space.growth?.running)}
 								onRun={() => send("run")}
 								onProblem={showProblem}
 							/>
@@ -260,10 +264,13 @@ export default function Space({ collabId }: { collabId: string }) {
 							session={session}
 							tests={tests}
 							run={run}
+							growth={space.growth ?? null}
+							canMeasureGrowth={Boolean(space.canMeasureGrowth)}
 							isHost={isHost}
 							canEdit={canEdit}
 							canRun={me.canRunCode}
 							onEditTests={() => setDialog("tests")}
+							onMeasureGrowth={() => send("check-growth")}
 							className="order-3 lg:h-[264px]"
 						/>
 					)}
@@ -283,13 +290,16 @@ export default function Space({ collabId }: { collabId: string }) {
 						<div className="p-3">
 							<Tabs
 								name="side"
-								label={isHost ? "People, chat and notes" : "People and chat"}
+								label="Side panel"
 								current={tab}
 								onChange={showTab}
 								tabs={[
 									{ id: "people", label: `People ${space?.members.length ?? ""}` },
 									{ id: "chat", label: `Chat${unread ? ` (${unread} new)` : ""}` },
-									...(isHost ? [{ id: "notes" as const, label: <NotesLabel /> }] : []),
+									...(isHost ? [{ id: "notes" as const, label: <HostsOnly>Notes</HostsOnly> }] : []),
+									...(isHost && me.canAssist
+										? [{ id: "assistant" as const, label: <HostsOnly>AI</HostsOnly> }]
+										: []),
 								]}
 							/>
 						</div>
@@ -301,6 +311,7 @@ export default function Space({ collabId }: { collabId: string }) {
 									voice={voice}
 									myId={me.id}
 									isHost={isHost}
+									canAssist={me.canAssist}
 									joining={space?.joining ?? "editor"}
 									onChange={send}
 								/>
@@ -310,6 +321,9 @@ export default function Space({ collabId }: { collabId: string }) {
 							)}
 							{tab === "notes" && session && (
 								<Notes key={session.doc.guid} session={session} onDownload={downloadReport} />
+							)}
+							{tab === "assistant" && session && (
+								<Assistant key={session.doc.guid} session={session} controls={assistant} />
 							)}
 						</div>
 					</section>
