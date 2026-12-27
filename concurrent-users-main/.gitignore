@@ -12,6 +12,8 @@
 # next.js
 /.next/
 /out/
+# "npm run dev" writes this for coding agents
+/AGENTS.md
 
 # production
 /build
