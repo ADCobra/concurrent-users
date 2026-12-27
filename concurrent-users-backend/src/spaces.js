@@ -1,5 +1,6 @@
 const { createHash, randomBytes, randomUUID } = require('crypto');
 const Y = require('yjs');
+const { LANGUAGES } = require('./runner');
 
 const SAVE_DELAY_MS = 1_000;
 const UNLOAD_DELAY_MS = 30_000;
@@ -7,45 +8,65 @@ const UNLOAD_DELAY_MS = 30_000;
 const MAX_SAVED_BYTES = 20 * 1024 * 1024;
 const RECENT_CHAT = 200;
 
-const ROLES = ['host', 'editor', 'viewer'];
 const JOINING = ['editor', 'viewer', 'closed'];
+const NEW_SETTINGS = {
+    joining: 'editor',
+    problem: '',
+    timer: null,
+    /** Each is { id, input, expected, hidden }. */
+    tests: [],
+    /** Code to start from, by language, when the problem came from the library. */
+    starters: null,
+};
 
+const sizeOf = ({ update, data }) => (update?.length ?? 0) + (data ? JSON.stringify(data).length : 0);
 const hashToken = (token) => createHash('sha256').update(String(token)).digest('hex');
 
 /** One space that people currently have open. */
 class LiveSpace {
     constructor(id, settings, events, store) {
         this.id = id;
-        this.settings = settings;
+        // Spaces from before a setting existed don't have it.
+        this.settings = { ...NEW_SETTINGS, ...settings };
         this.store = store;
+        /** What everyone edits: the code, the input and the language. */
         this.doc = new Y.Doc();
+        /** What only hosts see: their notes and the scorecard. */
+        this.hostDoc = new Y.Doc();
         this.savedBytes = 0;
         this.chat = [];
         this.run = null;
         /** Socket id to { participant, clientId }. */
         this.connections = new Map();
+        /** Socket id to { muted }, for the people in the voice call. */
+        this.call = new Map();
 
+        const docs = { edit: this.doc, 'host-edit': this.hostDoc };
         for (const { kind, at, update, data } of events) {
-            if (kind === 'edit') {
-                Y.applyUpdate(this.doc, new Uint8Array(update));
-                this.savedBytes += update.length;
-            } else if (kind === 'chat') {
-                this.chat.push({ at, ...data });
-            } else if (kind === 'run') {
-                this.run = { running: false, ...data };
-            }
+            this.savedBytes += sizeOf({ update, data });
+            if (docs[kind]) Y.applyUpdate(docs[kind], new Uint8Array(update));
+            else if (kind === 'chat') this.chat.push({ at, ...data });
+            else if (kind === 'run') this.run = { running: false, ...data };
+            else if (kind === 'problem' && data.startedOver) this.run = null;
         }
         this.chat = this.chat.slice(-RECENT_CHAT);
 
-        this.unsavedEdits = [];
+        /** Updates waiting to be saved, by the kind of event they'll become. */
+        this.unsaved = { edit: [], 'host-edit': [] };
         this.saveTimer = null;
         // Writes happen one at a time, so that events keep their order.
         this.writes = Promise.resolve();
-        this.doc.on('update', (update) => {
-            this.unsavedEdits.push(update);
-            this.savedBytes += update.length;
-            this.saveTimer ??= setTimeout(() => this.saveEdits(), SAVE_DELAY_MS);
-        });
+        for (const [kind, doc] of Object.entries(docs)) {
+            doc.on('update', (update) => {
+                this.unsaved[kind].push(update);
+                this.savedBytes += sizeOf({ update });
+                this.saveTimer ??= setTimeout(() => this.saveEdits(), SAVE_DELAY_MS);
+            });
+        }
+    }
+
+    get hasUnsavedEdits() {
+        return Object.values(this.unsaved).some((updates) => updates.length);
     }
 
     get isFull() {
@@ -56,8 +77,10 @@ class LiveSpace {
         return this.doc.getText(name).toString();
     }
 
+    /** Any editor's browser can set this, so it could be something that isn't a language. */
     get language() {
-        return this.doc.getMap('settings').get('language') ?? 'javascript';
+        const language = this.doc.getMap('settings').get('language');
+        return LANGUAGES.includes(language) ? language : 'javascript';
     }
 
     write(action) {
@@ -69,17 +92,16 @@ class LiveSpace {
     async saveEdits() {
         clearTimeout(this.saveTimer);
         this.saveTimer = null;
-        if (this.unsavedEdits.length) {
-            const update = Y.mergeUpdates(this.unsavedEdits);
-            this.unsavedEdits = [];
+        for (const [kind, updates] of Object.entries(this.unsaved)) {
+            if (!updates.length) continue;
+            const update = Y.mergeUpdates(updates);
+            this.unsaved[kind] = [];
             const at = Date.now();
-            try {
-                await this.write(() => this.store.addEvent(this.id, { at, kind: 'edit', update }));
-            } catch (e) {
+            this.write(() => this.store.addEvent(this.id, { at, kind, update })).catch((e) => {
                 console.error('Could not save edits, will retry:', e.message);
-                this.unsavedEdits.unshift(update);
+                this.unsaved[kind].unshift(update);
                 this.saveTimer ??= setTimeout(() => this.saveEdits(), SAVE_DELAY_MS * 5);
-            }
+            });
         }
         await this.writes;
     }
@@ -88,6 +110,7 @@ class LiveSpace {
     record(kind, data) {
         // Queue earlier edits first, so that playback shows things in order.
         this.saveEdits();
+        this.savedBytes += sizeOf({ data });
         const at = Date.now();
         return this.write(() => this.store.addEvent(this.id, { at, kind, data }));
     }
@@ -95,6 +118,16 @@ class LiveSpace {
     async updateSettings(changes) {
         Object.assign(this.settings, changes);
         await this.write(() => this.store.saveSettings(this.id, this.settings));
+    }
+
+    leave(socketId) {
+        this.connections.delete(socketId);
+        this.call.delete(socketId);
+    }
+
+    /** The ids of all the connections one person has. */
+    socketsOf(participantId) {
+        return [...this.connections].filter(([, { participant }]) => participant.id === participantId).map(([id]) => id);
     }
 
     members() {
@@ -107,10 +140,52 @@ class LiveSpace {
         return [...members.values()];
     }
 
-    /** What every member's screen shows, apart from the code and chat. */
-    publicState() {
-        const { joining, problem, timer } = this.settings;
-        return { members: this.members(), joining, problem, timer, run: this.run, now: Date.now() };
+    /** Starts over with a problem from the library. */
+    async useProblem({ title, text, tests, starters }) {
+        const problem = `${title}\n\n${text}`;
+        this.run = null;
+        await this.updateSettings({
+            problem,
+            tests: tests.map((test) => ({ id: randomUUID(), ...test })),
+            starters,
+        });
+        await this.record('problem', { problem, startedOver: true });
+        this.doc.transact(() => {
+            for (const [name, content] of [['code', starters[this.language]], ['input', '']]) {
+                const shared = this.doc.getText(name);
+                shared.delete(0, shared.length);
+                shared.insert(0, content);
+            }
+        });
+    }
+
+    /**
+     * What someone's screen shows, apart from the code and chat. This is where hidden tests
+     * stay hidden: only hosts get their input, expected output and results.
+     */
+    stateFor(role) {
+        const { joining, problem, timer, tests, starters } = this.settings;
+        const isHost = role === 'host';
+        const isSecret = (id) => !isHost && tests.some((test) => test.id === id && test.hidden);
+        const results = this.run?.tests?.filter(({ id }) => tests.some((test) => test.id === id)) ?? [];
+        return {
+            members: this.members(),
+            joining,
+            problem,
+            timer,
+            starters,
+            tests: tests.map((test) => (isSecret(test.id) ? { id: test.id, hidden: true } : test)),
+            run: this.run && {
+                ...this.run,
+                tests: results.map(({ id, passed, output }) => (isSecret(id) ? { id, passed } : { id, passed, output })),
+            },
+            call: [...this.call].map(([id, { muted }]) => ({
+                id,
+                member: this.connections.get(id).participant.id,
+                muted,
+            })),
+            now: Date.now(),
+        };
     }
 }
 
@@ -132,7 +207,7 @@ function createSpaces(store) {
         await store.touchSpace(id, Date.now());
         // Someone may have come back, or saving may have failed, in the meantime.
         if (space.connections.size) return;
-        if (space.unsavedEdits.length || space.run?.running) scheduleUnload(id);
+        if (space.hasUnsavedEdits || space.run?.running) scheduleUnload(id);
         else live.delete(id);
     }
 
@@ -164,7 +239,7 @@ function createSpaces(store) {
 
         async create(hostName) {
             const id = randomUUID();
-            await store.createSpace(id, { joining: 'editor', problem: '', timer: null }, Date.now());
+            await store.createSpace(id, NEW_SETTINGS, Date.now());
             return { id, token: await addParticipant(id, hostName, 'host') };
         },
 
@@ -184,6 +259,11 @@ function createSpaces(store) {
             return store.findParticipant(space.id, hashToken(token));
         },
 
+        /** Gives someone a new token, so that their old one stops working. */
+        setToken(participantId, token) {
+            return store.setTokenHash(participantId, hashToken(token));
+        },
+
         setRole(participantId, role) {
             return store.updateParticipant(participantId, { role });
         },
@@ -198,4 +278,4 @@ function createSpaces(store) {
     return spaces;
 }
 
-module.exports = { createSpaces, ROLES, JOINING };
+module.exports = { createSpaces, JOINING };

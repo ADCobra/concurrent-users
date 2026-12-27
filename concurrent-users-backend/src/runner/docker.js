@@ -20,7 +20,7 @@ const LANGUAGES = {
     javascript: { image: NODE, file: 'main.js', script: `timeout -s KILL ${RUN_SECONDS} node main.js` },
     python: { image: PYTHON, file: 'main.py', script: `timeout -s KILL ${RUN_SECONDS} python -u main.py` },
     c: { image: RUST, file: 'main.c', script: compiled('gcc -O1 -o program main.c -lm') },
-    rust: { image: RUST, file: 'main.rs', script: compiled('rustc -C opt-level=1 -o program main.rs') },
+    rust: { image: RUST, file: 'main.rs', script: compiled('rustc -A warnings -C opt-level=1 -o program main.rs') },
     // Java compiles and runs in one step, so it gets longer.
     java: {
         image: JAVA,

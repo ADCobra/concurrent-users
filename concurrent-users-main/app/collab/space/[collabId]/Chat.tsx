@@ -28,15 +28,15 @@ export default function Chat({
 					<li className="text-sm text-muted-foreground">No messages yet.</li>
 				)}
 				{messages.map(({ at, from, name, text: body }, i) => (
-					<li key={i} className={cn("mb-2 flex flex-col", from === myId && "items-end")}>
-						<span className="px-1 text-xs text-muted-foreground">
+					<li key={i} className={cn("mb-2.5 flex flex-col", from === myId && "items-end")}>
+						<span className="px-1 pb-0.5 text-xs text-muted-foreground">
 							{from === myId ? "You" : name},{" "}
 							{new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
 						</span>
 						<span
 							className={cn(
-								"max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm",
-								from === myId ? "bg-primary text-primary-foreground" : "bg-muted",
+								"max-w-[85%] whitespace-pre-wrap break-words rounded-xl px-3.5 py-2 text-[15px] leading-snug",
+								from === myId ? "rounded-br-sm bg-lilac" : "rounded-bl-sm bg-stone",
 							)}
 						>
 							{body}
@@ -45,7 +45,7 @@ export default function Chat({
 				))}
 			</ul>
 			<form
-				className="flex gap-2 p-3"
+				className="flex gap-2 border-t-2 p-3"
 				onSubmit={async (e) => {
 					e.preventDefault();
 					const message = text.trim();
@@ -60,7 +60,7 @@ export default function Chat({
 					maxLength={1_000}
 					value={text}
 					onChange={(e) => setText(e.target.value)}
-					className="h-10 min-w-0 flex-1 rounded-full border border-input bg-background px-4 text-sm"
+					className="field h-10 min-w-0 flex-1 px-3 text-[15px]"
 				/>
 				<Button type="submit" size="icon" aria-label="Send">
 					<ArrowUp className="h-4 w-4" />

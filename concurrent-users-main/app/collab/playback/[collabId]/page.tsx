@@ -1,6 +1,7 @@
 "use client";
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
+import EntryLayout from "@/components/site/EntryLayout";
 import { Button } from "@/components/ui/button";
 import { getPlayback } from "@/lib/api";
 import { accessKey, useStored } from "@/lib/browser-storage";
@@ -31,15 +32,17 @@ export default function Page({
 
 	if (steps?.length) return <Player collabId={collabId} steps={steps} />;
 	return (
-		<main className="flex min-h-screen flex-col items-start justify-center gap-8 p-6 md:p-16">
-			<h1 className="display max-w-2xl">
-				{error || (steps ? "Nothing has happened in this space yet." : "Loading the replay...")}
-			</h1>
+		<EntryLayout
+			title={<>The <em>replay</em></>}
+			intro={error || (steps ? "Nothing has happened in this space yet." : "Loading...")}
+		>
 			{(error || steps) && (
-				<Button size="lg" asChild>
-					<Link href={`/collab/space/${collabId}`}>Go to the space</Link>
-				</Button>
+				<div className="text-center">
+					<Button size="lg" asChild>
+						<Link href={`/collab/space/${collabId}`}>Go to the space</Link>
+					</Button>
+				</div>
 			)}
-		</main>
+		</EntryLayout>
 	);
 }

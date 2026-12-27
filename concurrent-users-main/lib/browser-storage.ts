@@ -45,5 +45,8 @@ export function useStored(key: string): string | null | undefined {
 }
 
 export const USER_NAME = "user-name";
+export const EDITOR_THEME = "editor-theme";
 /** Where this browser keeps its access to a space. */
 export const accessKey = (collabId: string) => `space:${collabId}`;
+/** Holds new access while the backend is being asked to accept it. */
+export const nextAccessKey = (collabId: string) => `space:${collabId}:next`;

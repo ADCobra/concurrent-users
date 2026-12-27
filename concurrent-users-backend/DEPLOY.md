@@ -10,7 +10,7 @@ Create a free Postgres database at [Neon](https://neon.com) and copy its connect
 
 Choose one.
 
-- **Judge0 (works with Render).** Subscribe to Judge0 CE on [RapidAPI](https://rapidapi.com/judge0-official/api/judge0-ce) and copy your key. Check the plan's daily limit, because each Run uses one or more requests. Use `JUDGE0_URL=https://judge0-ce.p.rapidapi.com`. On Judge0, Java programs must name their class `Main`.
+- **Judge0 (works with Render).** Subscribe to Judge0 CE on [RapidAPI](https://rapidapi.com/judge0-official/api/judge0-ce) and copy your key. Use `JUDGE0_URL=https://judge0-ce.p.rapidapi.com`. Every test counts as a submission, so pressing Run on a problem with 6 tests uses 6. Check the plan's daily limit with that in mind. On Judge0, Java programs must name their class `Main`, like the starter code does.
 - **Docker (needs your own virtual server).** Set `RUNNER=docker` and run `npm run runner:setup`. Each run gets a throwaway container with no network, no access to the server's files, and limits on time, memory and processes. The backend can control Docker, so give it a server with nothing else important on it.
 - **Neither.** Remove `RUNNER`. Everything else works, and the app says that running code is turned off.
 
@@ -29,3 +29,14 @@ On the free plan the service sleeps after about 15 minutes without visitors, and
 1. In [Vercel](https://vercel.com/new), import this repo and set **Root Directory** to `concurrent-users-main`.
 2. Add `NEXT_PUBLIC_API_URI` and `NEXT_PUBLIC_WS_URI`, both set to the backend's address from Render.
 3. Deploy. If you change these values later, deploy again.
+
+Vercel's addresses use `https`, which browsers insist on before they allow the microphone. If you host the app somewhere else, use `https` there too, and set [`metadataBase`](https://nextjs.org/docs/app/api-reference/functions/generate-metadata#metadatabase) in `app/layout.tsx` to its address. Otherwise shared links show no picture.
+
+## 5. Voice calls on strict networks (optional)
+
+Calls connect people's browsers directly. That works on most home networks, but some offices block it, and people there see "No sound. One of your networks is blocking the call." A relay gets through:
+
+1. In [Cloudflare](https://dash.cloudflare.com/?to=/:account/realtime/turn), open **Realtime**, then **TURN Server**, and create a key. It shows the secret only once.
+2. In Render, open the backend's **Environment** and add `TURN_KEY_ID` (the key's ID) and `TURN_KEY_API_TOKEN` (its secret).
+
+The first 1,000 GB are free, and after that Cloudflare [charges $0.05 per GB](https://developers.cloudflare.com/realtime/turn/faq/). Only calls that can't connect directly use the relay.

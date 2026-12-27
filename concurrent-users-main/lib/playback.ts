@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 import type { SpaceEvent } from "./api";
-import { getCode, getInput, getSettings } from "./collab-session";
+import { getCode, getInput, getSettings } from "./space-doc";
 
 // Long pauses are shortened, so that a replay keeps moving.
 const MAX_GAP_MS = 3_000;

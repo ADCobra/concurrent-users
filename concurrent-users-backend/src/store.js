@@ -26,6 +26,10 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_space ON events(space_id, id);
 `;
 
+/** Postgres can't keep these characters, which a program's output may have. */
+const cleanText = (text) => text.replaceAll('\0', '').toWellFormed();
+const toJson = (value) => JSON.stringify(value, (key, part) => (typeof part === 'string' ? cleanText(part) : part));
+
 async function connect({ databaseUrl, dataDir }) {
     if (databaseUrl) {
         const { Pool } = require('pg');
@@ -56,7 +60,7 @@ async function openStore(options = {}) {
     return {
         async createSpace(id, settings, now) {
             await db.query('INSERT INTO spaces (id, settings, last_used) VALUES ($1, $2, $3)', [
-                id, JSON.stringify(settings), now,
+                id, toJson(settings), now,
             ]);
         },
 
@@ -66,7 +70,7 @@ async function openStore(options = {}) {
         },
 
         async saveSettings(id, settings) {
-            await db.query('UPDATE spaces SET settings = $2 WHERE id = $1', [id, JSON.stringify(settings)]);
+            await db.query('UPDATE spaces SET settings = $2 WHERE id = $1', [id, toJson(settings)]);
         },
 
         async touchSpace(id, now) {
@@ -95,10 +99,14 @@ async function openStore(options = {}) {
             );
         },
 
+        async setTokenHash(id, tokenHash) {
+            await db.query('UPDATE participants SET token_hash = $2 WHERE id = $1', [id, tokenHash]);
+        },
+
         async addEvent(spaceId, { at, kind, update = null, data = null }) {
             await db.query(
                 'INSERT INTO events (space_id, at, kind, doc_update, data) VALUES ($1, $2, $3, $4, $5)',
-                [spaceId, at, kind, update, data === null ? null : JSON.stringify(data)]
+                [spaceId, at, kind, update, data === null ? null : toJson(data)]
             );
         },
 

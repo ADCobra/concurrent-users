@@ -1,8 +1,10 @@
 const assert = require('node:assert/strict');
+const { randomBytes } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { after, before, describe, it } = require('node:test');
+const Y = require('yjs');
 const { nextTimer } = require('../src/sockets');
 const { openStore } = require('../src/store');
 const { startServer, until } = require('./helpers');
@@ -12,9 +14,11 @@ describe('a space', () => {
     const jobs = [];
     before(async () => {
         server = await startServer({
+            // Stands in for a program that prints its input backwards.
             execute: async (job) => {
                 jobs.push(job);
-                return { status: 'ok', stdout: 'output\n', stderr: '', exitCode: 0 };
+                if (job.code === 'broken') return { status: 'compile-error', stdout: '', stderr: job.stdin, exitCode: 1 };
+                return { status: 'ok', stdout: `${[...job.stdin].reverse().join('')}\n`, stderr: '', exitCode: 0 };
             },
         });
     });
@@ -70,6 +74,12 @@ describe('a space', () => {
             ['set-problem', { problem: 'x' }],
             ['timer', { action: 'start', minutes: 5 }],
             ['set-joining', { joining: 'closed' }],
+            ['set-tests', { tests: [] }],
+            ['library'],
+            ['use-problem', { id: 'way-out' }],
+            ['host-sync', { stateVector: Y.encodeStateVector(new Y.Doc()) }],
+            ['host-edit', Y.encodeStateAsUpdate(new Y.Doc())],
+            ['reset-access', { token: 'x'.repeat(32) }],
         ]) {
             assert.equal((await eddie.send(event, payload)).error, 'not-allowed', event);
         }
@@ -105,13 +115,178 @@ describe('a space', () => {
         assert.equal((await host.send('run')).ok, true);
         await until(() => eddie.state.run?.running === false);
         assert.deepEqual(jobs.at(-1), { language: 'python', code: 'print(input())', stdin: '42' });
-        assert.equal(eddie.state.run.output, 'output\n');
+        assert.equal(eddie.state.run.output, '24\n');
         assert.equal(eddie.state.run.by, 'Hanna');
+    });
+
+    it('checks the code against the tests, and keeps hidden ones secret', async () => {
+        const { id, people: [host, eddie] } = await openSpace('Eddie');
+        const tests = [
+            { input: 'abc', expected: 'cba', hidden: false },
+            { input: 'abc', expected: 'wrong', hidden: false },
+            { input: 'SECRET', expected: 'TERCES  \n\n', hidden: true },
+        ];
+        assert.equal((await host.send('set-tests', { tests })).ok, true);
+        assert.equal((await eddie.send('run')).ok, true);
+        const finished = (person) => person.state.run?.running === false && person.state.run.tests.length === 3;
+        await until(() => finished(host) && finished(eddie));
+        const passed = (person) => person.state.tests.map((test) => person.state.run.tests.find((r) => r.id === test.id).passed);
+        assert.deepEqual(passed(host), [true, false, true]);
+        assert.deepEqual(passed(eddie), [true, false, true]);
+        assert.equal(eddie.state.run.tests.find((r) => r.id === eddie.state.tests[1].id).output, 'cba\n');
+        assert.deepEqual(Object.keys(eddie.state.tests[2]), ['id', 'hidden']);
+        assert.equal(eddie.state.run.output, null, 'the empty input box should not have run');
+
+        // Someone who joins after the run gets the same view.
+        const { body } = await server.post('/collab/joinRoom', { name: 'Late', collabId: id });
+        const late = await server.connect(id, body.token);
+        await until(() => late.state);
+        assert.deepEqual(passed(late), [true, false, true]);
+        for (const person of [eddie, late]) {
+            assert.doesNotMatch(JSON.stringify([person.received, person.joined]), /SECRET|TERCES/);
+        }
+        assert.match(JSON.stringify(host.state), /SECRET.*TERCES/);
+    });
+
+    it("doesn't count a result for a test that has changed", async () => {
+        const { people: [host] } = await openSpace();
+        await host.send('set-tests', { tests: [{ input: '1', expected: '1' }, { input: '2', expected: '2', hidden: true }] });
+        await host.send('run');
+        await until(() => host.state.run?.running === false);
+        const [first, second] = host.state.tests;
+        const sent = [{ ...first, expected: 'one' }, { ...second, hidden: false }];
+        assert.equal((await host.send('set-tests', { tests: sent })).ok, true);
+        await until(() => host.state.tests[0].expected === 'one');
+        assert.deepEqual(host.state.run.tests.map((result) => result.id), [second.id]);
+        for (const bad of [null, [null], [{ input: 1, expected: '' }], Array(21).fill(first), [{ ...first, input: 'x'.repeat(10_001) }]]) {
+            assert.equal((await host.send('set-tests', { tests: bad })).error, 'invalid');
+        }
+    });
+
+    it("stops at a compile error, without showing a hidden test's input", async () => {
+        const { people: [host, eddie] } = await openSpace('Eddie');
+        host.code.insert(0, 'broken');
+        await host.lastEdit;
+        const run = async (tests, error) => {
+            await host.send('set-tests', { tests });
+            await host.send('run');
+            await until(() => eddie.state.run?.running === false && error.test(eddie.state.run.error));
+            assert.deepEqual(eddie.state.run.tests, []);
+        };
+        const before = jobs.length;
+        const hidden = { input: 'SECRET', expected: '', hidden: true };
+        await run([{ input: 'visible', expected: '' }, hidden], /Compilation failed\nvisible/);
+        assert.equal(jobs.length, before + 1);
+        // With only hidden tests, the empty input box shows whether the code compiles.
+        host.doc.getText('input').insert(0, 'box');
+        await host.lastEdit;
+        await run([hidden], /Compilation failed\nbox/);
+        assert.doesNotMatch(JSON.stringify(eddie.received), /SECRET/);
+    });
+
+    it('starts over with a problem from the library', async () => {
+        const { people: [host, eddie] } = await openSpace('Eddie');
+        host.code.insert(0, 'old code');
+        host.doc.getText('input').insert(0, 'old input');
+        host.doc.getMap('settings').set('language', 'python');
+        await host.lastEdit;
+        await host.send('run');
+        const { problems } = await host.send('library');
+        const { id, title, starters, tests } = problems[0];
+        assert.equal((await host.send('use-problem', { id: 'nope' })).error, 'invalid');
+        assert.equal((await host.send('use-problem', { id })).ok, true);
+        await until(() => eddie.state.problem.startsWith(title) && eddie.code.toString() === starters.python);
+        assert.equal(host.code.toString(), starters.python);
+        assert.equal(eddie.doc.getText('input').toString(), '');
+        assert.equal(eddie.state.run, null);
+        assert.deepEqual(eddie.state.starters, starters);
+        assert.deepEqual(host.state.tests.map(({ id: _, ...test }) => test), tests);
+        assert.ok(eddie.state.tests.every((test) => test.hidden === !('input' in test)));
+
+        eddie.doc.getMap('settings').set('language', 'cobol');
+        await eddie.lastEdit;
+        assert.equal((await host.send('use-problem', { id })).ok, true);
+        await until(() => eddie.code.toString() === starters.javascript);
+    });
+
+    it("shares hosts' notes only with hosts", async () => {
+        const { id, hostToken, people: [host, eddie] } = await openSpace('Eddie');
+        const sync = async (person, notes) => {
+            const reply = await person.send('host-sync', { stateVector: Y.encodeStateVector(notes) });
+            if (reply.ok) Y.applyUpdate(notes, new Uint8Array(reply.update));
+            return reply;
+        };
+        const notes = new Y.Doc();
+        await sync(host, notes);
+        notes.getText('notes').insert(0, 'PRIVATE');
+        assert.equal((await host.send('host-edit', Y.encodeStateAsUpdate(notes))).ok, true);
+        assert.equal((await sync(eddie, new Y.Doc())).error, 'not-allowed');
+        assert.ok(!eddie.received.some(([event]) => event === 'host-edit'));
+
+        // A new host gets the notes so far, and then every change.
+        await host.send('set-role', { id: memberId(host, 'Eddie'), role: 'host' });
+        const theirs = new Y.Doc();
+        assert.equal((await sync(eddie, theirs)).ok, true);
+        assert.equal(theirs.getText('notes').toString(), 'PRIVATE');
+        eddie.socket.on('host-edit', (update) => Y.applyUpdate(theirs, new Uint8Array(update)));
+        notes.getText('notes').insert(0, 'VERY ');
+        await host.send('host-edit', Y.encodeStateAsUpdate(notes));
+        await until(() => theirs.getText('notes').toString() === 'VERY PRIVATE');
+
+        const replay = await fetch(`${server.url}/collab/playback/${id}`, { headers: { Authorization: `Bearer ${hostToken}` } });
+        assert.ok((await replay.json()).events.every((event) => event.kind !== 'host-edit'));
+    });
+
+    it('lets the host in on another device, until they reset the link', async () => {
+        const { id, hostToken, people: [host, eddie] } = await openSpace('Eddie');
+        const check = (token) => server.post('/collab/hostAccess', { collabId: id, token });
+        assert.deepEqual((await check(hostToken)).body, { name: 'Hanna' });
+        assert.equal((await check(eddie.token)).body.error, 'old-host-link');
+        const laptop = await server.connect(id, hostToken);
+        await until(() => host.state.members.find((m) => m.name === 'Hanna').clientIds.length === 2);
+
+        const reset = new Promise((resolve) => laptop.socket.on('access-reset', resolve));
+        assert.equal((await host.send('reset-access', { token: 'short' })).error, 'invalid');
+        const newToken = randomBytes(24).toString('base64url');
+        assert.equal((await host.send('reset-access', { token: newToken })).ok, true);
+        await reset;
+        await until(() => host.state.members.find((m) => m.name === 'Hanna').clientIds.length === 1);
+        assert.equal((await check(hostToken)).status, 403);
+        assert.equal((await server.connect(id, hostToken)).joined.error, 'no-access');
+        assert.equal((await server.connect(id, newToken)).joined.ok, true);
+        assert.equal((await host.send('chat', { text: 'still here' })).ok, true);
+    });
+
+    it('introduces the people in a voice call to each other', async () => {
+        const { id, hostToken, people: [host, eddie, vera] } = await openSpace('Eddie', 'Vera');
+        assert.deepEqual((await host.send('call-join')).peers, []);
+        const joined = await eddie.send('call-join');
+        assert.deepEqual(joined.peers, [host.socket.id]);
+        assert.match(joined.iceServers[0].urls[0], /^stun:/);
+
+        const signal = new Promise((resolve) => host.socket.on('call-signal', resolve));
+        assert.equal((await eddie.send('call-signal', { to: host.socket.id, signal: { hello: 1 } })).ok, true);
+        assert.deepEqual(await signal, { from: eddie.socket.id, signal: { hello: 1 } });
+        assert.equal((await vera.send('call-signal', { to: host.socket.id, signal: {} })).error, 'not-in-call');
+        assert.equal((await eddie.send('call-signal', { to: vera.socket.id, signal: {} })).error, 'not-in-call');
+        assert.equal((await eddie.send('call-signal', { to: host.socket.id, signal: 'x'.repeat(20_001) })).error, 'invalid');
+
+        await eddie.send('call-mute', { muted: true });
+        await until(() => vera.state.call.length === 2 && vera.state.call[1].muted);
+        assert.equal(vera.state.call[1].member, memberId(vera, 'Eddie'));
+
+        // Joining from a second device moves the call there.
+        const laptop = await server.connect(id, hostToken);
+        assert.deepEqual((await laptop.send('call-join')).peers, [eddie.socket.id]);
+        await until(() => vera.state.call.every((peer) => peer.id !== host.socket.id));
+        eddie.socket.disconnect();
+        await laptop.send('call-leave');
+        await until(() => vera.state.call.length === 0);
     });
 
     it('survives malformed messages', async () => {
         const { people: [host, eddie] } = await openSpace('Eddie');
-        for (const event of ['edit', 'awareness', 'chat', 'set-role', 'timer', 'nonsense']) {
+        for (const event of ['edit', 'awareness', 'chat', 'set-role', 'timer', 'set-tests', 'host-edit', 'call-signal', 'nonsense']) {
             host.socket.emit(event, null);
             host.socket.emit(event, Buffer.from([255, 255, 255]));
             host.socket.emit(event, 'text', 'not a callback');
@@ -145,6 +320,10 @@ it('keeps everything after a restart', async () => {
         await host.lastEdit;
         await host.send('chat', { text: 'hello' });
         await host.send('set-problem', { problem: 'Reverse a list' });
+        await host.send('set-tests', { tests: [{ input: 'a', expected: 'b', hidden: true }] });
+        const notes = new Y.Doc();
+        notes.getText('notes').insert(0, 'promising');
+        await host.send('host-edit', Y.encodeStateAsUpdate(notes));
         host.code.insert(5, '!');
         await host.lastEdit;
         await server.stop();
@@ -155,6 +334,10 @@ it('keeps everything after a restart', async () => {
         assert.equal(back.code.toString(), 'saved!');
         assert.equal(back.joined.chat[0].text, 'hello');
         assert.equal(back.state.problem, 'Reverse a list');
+        assert.equal(back.state.tests[0].expected, 'b');
+        const saved = new Y.Doc();
+        Y.applyUpdate(saved, new Uint8Array((await back.send('host-sync', { stateVector: Y.encodeStateVector(saved) })).update));
+        assert.equal(saved.getText('notes').toString(), 'promising');
         assert.equal(back.state.members[0].role, 'host');
 
         back.socket.disconnect();
@@ -165,6 +348,19 @@ it('keeps everything after a restart', async () => {
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
+});
+
+it('opens spaces saved by earlier versions', async () => {
+    const store = await openStore({ databaseUrl: process.env.TEST_DATABASE_URL });
+    const server = await startServer({ store });
+    const { body: { collabId, token } } = await server.post('/collab/createRoom', { name: 'Hanna' });
+    await store.saveSettings(collabId, { joining: 'viewer', problem: 'Old', timer: null });
+    await store.addEvent(collabId, { at: 1, kind: 'run', data: { by: 'Hanna', language: 'c', ok: true, output: 'a\0b' } });
+    const host = await server.connect(collabId, token);
+    await until(() => host.state);
+    assert.deepEqual([host.state.joining, host.state.tests, host.state.run.tests], ['viewer', [], []]);
+    assert.equal(host.state.run.output, 'ab');
+    await server.stop();
 });
 
 it('works out timer changes', () => {

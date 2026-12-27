@@ -1,32 +1,47 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import Logo from "@/components/site/Logo";
+import { Lock, UserPlus } from "lucide-react";
+import BackToStart from "@/components/site/BackToStart";
+import EntryLayout from "@/components/site/EntryLayout";
+import { LogoMark } from "@/components/site/Logo";
 import { Button } from "@/components/ui/button";
+import { panelProps, Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/use-toast";
-import { describeError } from "@/lib/api";
-import { accessKey, writeStored } from "@/lib/browser-storage";
+import { describeError, getPlayback } from "@/lib/api";
+import { accessKey, readStored, writeStored } from "@/lib/browser-storage";
 import {
-	getSettings,
 	startCollabSession,
 	type ChatMessage,
 	type CollabSession,
 	type ConnectionStatus,
 	type SpaceState,
 } from "@/lib/collab-session";
+import { downloadText } from "@/lib/download";
+import { switchAccess } from "@/lib/host-access";
 import { findLanguage } from "@/lib/languages";
 import { cursorStyles } from "@/lib/member-style";
-import { useCopy } from "@/lib/use-copy";
+import { buildReport } from "@/lib/report";
+import { getCode, getNotes, getScorecard, getSettings } from "@/lib/space-doc";
+import { useVoiceCall } from "@/lib/use-voice-call";
+import CallControl from "./CallControl";
 import Chat from "./Chat";
+import InviteDialog from "./InviteDialog";
+import LibraryDialog from "./LibraryDialog";
+import Notes from "./Notes";
 import People from "./People";
 import Problem from "./Problem";
-import RunPanel from "./RunPanel";
+import Results from "./Results";
+import TestsDialog from "./TestsDialog";
 import TimerControl from "./TimerControl";
 
-const CodeEditor = dynamic(() => import("./Editor"), {
+const EditorMessage = ({ children }: { children: string }) => (
+	<p className="p-6 text-muted-foreground">{children}</p>
+);
+const Editor = dynamic(() => import("./Editor"), {
 	ssr: false,
-	loading: () => <p className="p-6 text-white/60">Loading editor...</p>,
+	loading: () => <EditorMessage>Loading the editor...</EditorMessage>,
 });
 
 const STATUS_TEXT: Record<ConnectionStatus, string> = {
@@ -34,16 +49,30 @@ const STATUS_TEXT: Record<ConnectionStatus, string> = {
 	connected: "Connected",
 	reconnecting: "Connection lost. Reconnecting...",
 };
-
 const REFUSED_EDITS: Record<string, string> = {
 	"not-allowed": "The host made you view-only, so your last change wasn't kept.",
 	"space-full": "This space is full. Start a new one to keep coding.",
 	"too-large": "That was too much text to add at once.",
 };
+const REFUSED_ACTIONS: Record<string, string> = {
+	offline: "You're offline. Try again when you're connected.",
+	"space-full": "This space is full. Start a new one to keep going.",
+	"too-fast": "That was a lot at once. Wait a few seconds, then try again.",
+};
 
-export default function Space({ collabId, token }: { collabId: string; token: string }) {
+const NotesLabel = () => (
+	<>
+		Notes
+		<Lock className="h-3.5 w-3.5" aria-label="(only for hosts)" />
+	</>
+);
+
+type SideTab = "people" | "chat" | "notes";
+type OpenDialog = "invite" | "library" | "tests";
+
+export default function Space({ collabId }: { collabId: string }) {
 	const { toast } = useToast();
-	const { copy, label: copyLabel } = useCopy("Copy invite link");
+	/** Null until this person is in, and again while a copy that went wrong is replaced. */
 	const [session, setSession] = useState<CollabSession | null>(null);
 	/** Goes up when this copy of the space has to be thrown away and fetched again. */
 	const [attempt, setAttempt] = useState(0);
@@ -52,11 +81,18 @@ export default function Space({ collabId, token }: { collabId: string; token: st
 	const [space, setSpace] = useState<SpaceState | null>(null);
 	const [clockOffset, setClockOffset] = useState(0);
 	const [chat, setChat] = useState<ChatMessage[]>([]);
-	const [language, setLanguage] = useState<unknown>();
+	const [languageId, setLanguageId] = useState<unknown>();
 	const [refused, setRefused] = useState("");
-	const [tab, setTab] = useState<"people" | "chat">("people");
+	const [tab, setTab] = useState<SideTab>("people");
 	const [chatSeen, setChatSeen] = useState(0);
+	const [dialog, setDialog] = useState<OpenDialog | null>(null);
 	const names = useRef<Map<string, string> | null>(null);
+
+	const showProblem = useCallback(
+		(title: string) => void toast({ variant: "destructive", title }),
+		[toast],
+	);
+	const voice = useVoiceCall(session, showProblem);
 
 	useEffect(() => {
 		const announceChanges = (state: SpaceState) => {
@@ -72,13 +108,15 @@ export default function Space({ collabId, token }: { collabId: string; token: st
 			});
 		};
 
+		let token: string | null = null;
 		const newSession = startCollabSession({
 			collabId,
-			token,
+			getToken: () => (token = readStored(accessKey(collabId))) ?? "",
 			onStatus: setStatus,
 			onJoined: ({ myId, canRunCode, chat: messages }) => {
 				setMe({ id: myId, canRunCode });
 				setChat(messages);
+				setSession(newSession);
 			},
 			onState: (state) => {
 				announceChanges(state);
@@ -88,74 +126,93 @@ export default function Space({ collabId, token }: { collabId: string; token: st
 			onChat: (message) => setChat((messages) => [...messages, message]),
 			onRefused: (error) => {
 				newSession.stop();
-				// This browser's access no longer works, so join again from the start.
-				if (error === "no-access") writeStored(accessKey(collabId), null);
+				setSession(null); // Leaves the voice call too, which turns the microphone off.
+				const lostAccess = error === "no-access" || error === "access-reset";
+				// The host link may have been replaced from this browser.
+				if (lostAccess && switchAccess(collabId, token)) setAttempt((count) => count + 1);
+				// Without access that works, they have to join again from the start.
+				else if (error === "no-access") writeStored(accessKey(collabId), null);
 				else setRefused(describeError(error));
 			},
 			onEditRefused: (error) => {
-				toast({
-					variant: "destructive",
-					title: REFUSED_EDITS[error] ?? "Your last change couldn't be saved.",
-				});
+				showProblem(REFUSED_EDITS[error] ?? "Your last change couldn't be saved.");
 				setAttempt((count) => count + 1);
 			},
 		});
 		const settings = getSettings(newSession.doc);
-		settings.observe(() => setLanguage(settings.get("language")));
-		setSession(newSession);
+		settings.observe(() => setLanguageId(settings.get("language")));
 		return () => {
 			names.current = null;
+			setSession(null);
 			newSession.stop();
 		};
-	}, [collabId, token, attempt, toast]);
+	}, [collabId, attempt, toast, showProblem]);
 
 	if (refused) {
 		return (
-			<main className="flex min-h-screen flex-col items-start justify-center gap-8 p-6 md:p-16">
-				<h1 className="display max-w-2xl">{refused}</h1>
-				<Button size="lg" asChild>
-					<Link href="/">Back to the start</Link>
-				</Button>
-			</main>
+			<EntryLayout title={<>Can’t open <em>this space</em></>} intro={refused}>
+				<BackToStart />
+			</EntryLayout>
 		);
 	}
 
 	const role = space?.members.find((member) => member.id === me.id)?.role ?? "viewer";
 	const isHost = role === "host";
 	const canEdit = role !== "viewer";
-	const lang = findLanguage(language);
+	const language = findLanguage(languageId);
+	const tests = space?.tests ?? [];
+	const run = space?.run ?? null;
+	const call = space?.call ?? [];
 	const unread = tab === "chat" ? 0 : Math.max(0, chat.length - chatSeen);
 
+	/** Resolves to an error code, or null if it worked. */
+	const ask = async (event: string, payload?: unknown) =>
+		session ? session.send(event, payload) : "offline";
+
+	/** The same, but shows the error. Resolves to whether it worked. */
 	async function send(event: string, payload?: unknown) {
-		const error = await session?.send(event, payload);
-		if (error) {
-			toast({
-				variant: "destructive",
-				title:
-					error === "offline"
-						? "You're offline. Try again when you're connected."
-						: "That didn't work. Please try again.",
-			});
-		}
+		const error = await ask(event, payload);
+		if (error) showProblem(REFUSED_ACTIONS[error] ?? "That didn't work. Please try again.");
 		return !error;
 	}
 
-	function showTab(next: "people" | "chat") {
+	function showTab(next: SideTab) {
 		setTab(next);
 		setChatSeen(chat.length);
 	}
 
+	async function downloadReport() {
+		if (!session) return;
+		// People who have left are only in the history.
+		const joined = await getPlayback(collabId, readStored(accessKey(collabId)) ?? "").then(
+			({ events }) => events.filter(({ kind }) => kind === "joined").map(({ data }) => String(data?.name)),
+			() => [],
+		);
+		const present = space?.members.map(({ name }) => name) ?? [];
+		const today = new Date();
+		const report = buildReport({
+			date: today.toLocaleDateString([], { dateStyle: "long" }),
+			people: [...new Set([...joined, ...present])],
+			problem: space?.problem ?? "",
+			language,
+			code: getCode(session.doc).toString(),
+			tests,
+			run,
+			scores: getScorecard(session.hostDoc).toJSON(),
+			notes: getNotes(session.hostDoc).toString(),
+		});
+		downloadText(`interview-${today.toLocaleDateString("en-CA")}.md`, report);
+	}
+
 	return (
-		<div className="flex min-h-screen flex-col gap-1.5 p-1.5 lg:h-screen">
+		<div className="flex min-h-screen flex-col gap-2 p-2 lg:h-screen">
 			<style>{cursorStyles(space?.members ?? [])}</style>
 
-			<header className="panel flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-3">
-				<Logo className="h-8 w-8" />
+			<header className="panel flex flex-wrap items-center gap-2 px-4 py-2.5">
+				<LogoMark className="mr-1 h-8 w-8" />
 				<div className="mr-auto">
-					<h1 className="text-lg font-semibold leading-tight tracking-[-0.04em]">ConcUsers</h1>
-					<p role="status" className="text-xs text-muted-foreground">
-						{STATUS_TEXT[status]}
-					</p>
+					<h1 className="text-lg font-bold leading-tight tracking-[-0.03em]">ConcUsers</h1>
+					<p role="status" className="text-xs text-muted-foreground">{STATUS_TEXT[status]}</p>
 				</div>
 				<TimerControl
 					timer={space?.timer ?? null}
@@ -163,92 +220,125 @@ export default function Space({ collabId, token }: { collabId: string; token: st
 					isHost={isHost}
 					onChange={(change) => send("timer", change)}
 				/>
+				<CallControl voice={voice} count={call.length} disabled={!session} />
+				<Button variant="secondary" disabled={!space} onClick={() => setDialog("invite")}>
+					<UserPlus className="hidden h-4 w-4 sm:block" aria-hidden />
+					Invite
+				</Button>
 				{isHost && (
-					<Button variant="ghost" asChild>
+					<Button variant="ghost" className="px-3" asChild>
 						<Link href={`/collab/playback/${collabId}`} target="_blank">Replay</Link>
 					</Button>
 				)}
-				<Button
-					variant="secondary"
-					onClick={() => copy(`${window.location.origin}/collab/join/${collabId}`)}
-				>
-					{copyLabel}
-				</Button>
-				<Button asChild>
+				<Button variant="ghost" className="px-3" asChild>
 					<Link href="/">Leave</Link>
 				</Button>
 			</header>
 
-			<div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-1.5 lg:grid-cols-[minmax(0,1fr)_380px]">
-				<div className="flex min-h-0 flex-col gap-1.5">
-					<Problem
-						problem={space?.problem ?? ""}
-						isHost={isHost}
-						onSave={(problem) => send("set-problem", { problem })}
-					/>
-					<div className="h-[60vh] min-h-0 overflow-hidden rounded-[28px] bg-[#0a0a0a] lg:h-auto lg:flex-1">
-						{session && space && (
-							<CodeEditor session={session} lang={lang.id} readOnly={!canEdit} />
+			{/* On phones everything is one column, in the order of the order-* classes. */}
+			<main className="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row">
+				<div className="contents min-h-0 min-w-0 flex-1 flex-col gap-2 lg:flex">
+					<div className="order-2 h-[70vh] overflow-hidden rounded-2xl border-2 bg-card lg:h-auto lg:min-h-0 lg:flex-1">
+						{session && space ? (
+							<Editor
+								session={session}
+								language={language}
+								starters={space.starters}
+								canEdit={canEdit}
+								canRun={me.canRunCode}
+								isRunning={Boolean(run?.running)}
+								onRun={() => send("run")}
+								onProblem={showProblem}
+							/>
+						) : (
+							<EditorMessage>Opening the space...</EditorMessage>
 						)}
 					</div>
-				</div>
-
-				<div className="flex min-h-0 flex-col gap-1.5">
-					{session && (
-						<RunPanel
+					{session && space && (
+						<Results
 							key={session.doc.guid}
 							session={session}
-							language={lang}
-							run={space?.run ?? null}
+							tests={tests}
+							run={run}
+							isHost={isHost}
 							canEdit={canEdit}
-							canRunCode={me.canRunCode}
-							onRun={() => send("run")}
+							canRun={me.canRunCode}
+							onEditTests={() => setDialog("tests")}
+							className="order-3 lg:h-[264px]"
 						/>
 					)}
-					<section className="panel flex min-h-[300px] flex-1 flex-col overflow-hidden lg:min-h-0">
-						<div role="tablist" aria-label="People and chat" className="flex gap-1 p-3">
-							{(["people", "chat"] as const).map((id) => (
-								<Button
-									key={id}
-									role="tab"
-									id={`tab-${id}`}
-									aria-selected={tab === id}
-									aria-controls="side-panel"
-									size="sm"
-									variant={tab === id ? "default" : "ghost"}
-									onClick={() => showTab(id)}
-								>
-									{id === "people"
-										? `People ${space?.members.length ?? ""}`
-										: `Chat${unread ? ` (${unread} new)` : ""}`}
-								</Button>
-							))}
+				</div>
+
+				<div className="contents min-h-0 shrink-0 flex-col gap-2 lg:flex lg:w-[360px] xl:w-[420px]">
+					{space && (
+						<Problem
+							problem={space.problem}
+							isHost={isHost}
+							onSave={(problem) => send("set-problem", { problem })}
+							onOpenLibrary={() => setDialog("library")}
+							className="order-1 lg:max-h-[45%]"
+						/>
+					)}
+					<section className="panel order-4 flex h-[560px] flex-col overflow-hidden lg:h-auto lg:min-h-0 lg:flex-1">
+						<div className="p-3">
+							<Tabs
+								name="side"
+								label={isHost ? "People, chat and notes" : "People and chat"}
+								current={tab}
+								onChange={showTab}
+								tabs={[
+									{ id: "people", label: `People ${space?.members.length ?? ""}` },
+									{ id: "chat", label: `Chat${unread ? ` (${unread} new)` : ""}` },
+									...(isHost ? [{ id: "notes" as const, label: <NotesLabel /> }] : []),
+								]}
+							/>
 						</div>
-						<div
-							role="tabpanel"
-							id="side-panel"
-							aria-labelledby={`tab-${tab}`}
-							className="min-h-0 flex-1"
-						>
-							{tab === "people" ? (
+						<div {...panelProps("side", tab)} className="min-h-0 flex-1">
+							{tab === "people" && (
 								<People
 									members={space?.members ?? []}
+									call={call}
+									voice={voice}
 									myId={me.id}
 									isHost={isHost}
 									joining={space?.joining ?? "editor"}
 									onChange={send}
 								/>
-							) : (
-								<Chat
-									messages={chat}
-									myId={me.id}
-									onSend={(text) => send("chat", { text })}
-								/>
+							)}
+							{tab === "chat" && (
+								<Chat messages={chat} myId={me.id} onSend={(text) => send("chat", { text })} />
+							)}
+							{tab === "notes" && session && (
+								<Notes key={session.doc.guid} session={session} onDownload={downloadReport} />
 							)}
 						</div>
 					</section>
 				</div>
-			</div>
+			</main>
+
+			{dialog === "invite" && space && (
+				<InviteDialog
+					collabId={collabId}
+					isHost={isHost}
+					joining={space.joining}
+					send={ask}
+					onClose={() => setDialog(null)}
+				/>
+			)}
+			{dialog === "library" && session && space && (
+				<LibraryDialog
+					session={session}
+					willReplace={Boolean(space.problem || tests.length || getCode(session.doc).length)}
+					onClose={() => setDialog(null)}
+				/>
+			)}
+			{dialog === "tests" && (
+				<TestsDialog
+					tests={tests}
+					onSave={(next) => ask("set-tests", { tests: next })}
+					onClose={() => setDialog(null)}
+				/>
+			)}
 		</div>
 	);
 }

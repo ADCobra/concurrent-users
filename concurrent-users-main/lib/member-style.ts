@@ -11,10 +11,19 @@ const COLORS = [
 	"#ff8a8a",
 ];
 
-export function memberColor(id: string) {
-	let hash = 0;
-	for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-	return COLORS[hash % COLORS.length];
+/** A colour for each person. They're all different until there are more people than colours. */
+export function memberColors(members: Pick<Member, "id">[]) {
+	const colors = new Map<string, string>();
+	for (const { id } of members) {
+		let choice = 0;
+		for (const char of id) choice = (choice * 31 + char.charCodeAt(0)) >>> 0;
+		const taken = new Set(colors.values());
+		if (taken.size < COLORS.length) {
+			while (taken.has(COLORS[choice % COLORS.length])) choice++;
+		}
+		colors.set(id, COLORS[choice % COLORS.length]);
+	}
+	return colors;
 }
 
 /** Escapes text for a quoted CSS string. Names come from other people. */
@@ -27,9 +36,10 @@ export function cssString(text: string) {
 
 /** Colours and name labels for the cursors that y-monaco draws, one per open tab. */
 export function cursorStyles(members: Member[]) {
+	const colors = memberColors(members);
 	return members
 		.flatMap(({ id, name, clientIds }) => {
-			const color = memberColor(id);
+			const color = colors.get(id);
 			return clientIds.map((clientId) =>
 				[
 					`.yRemoteSelection-${clientId} { background-color: ${color}55; }`,

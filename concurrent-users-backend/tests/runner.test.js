@@ -37,7 +37,7 @@ describe('createRunner', () => {
         assert.match((await createRunner(null).run(job)).output, /turned off/);
         const broken = createRunner(async () => { throw new Error('test failure'); });
         assert.match((await broken.run(job)).output, /not available/);
-        assert.equal((await broken.run({ ...job, language: 'cobol' })).ok, false);
+        assert.equal((await broken.run({ ...job, language: 'cobol' })).status, 'unavailable');
     });
 });
 

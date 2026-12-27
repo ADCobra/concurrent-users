@@ -8,6 +8,8 @@ const MAX_OUTPUT_LENGTH = 20_000;
 
 const joinLines = (...parts) => parts.filter((part) => part?.trim()).join('\n');
 
+const unavailable = (output) => ({ status: 'unavailable', stdout: '', output });
+
 /** Turns a runner's result into the text everyone in the space sees. */
 function describeResult({ status, stdout, stderr, exitCode }) {
     const text = joinLines(stdout, stderr);
@@ -23,8 +25,9 @@ function describeResult({ status, stdout, stderr, exitCode }) {
 
 /**
  * @param execute runs one program, or null when running code is turned off.
- * @returns {{ enabled: boolean, run: (job) => Promise<{ ok: boolean, output: string }> }}
- *   run never rejects: failures become output too.
+ * @returns {{ enabled: boolean, run: (job) => Promise<{ status: string, stdout: string, output: string }> }}
+ *   run never rejects: failures become output too. status is "ok", "error", "compile-error",
+ *   "limit" or "output-limit", or "unavailable" when the program didn't get to run.
  */
 function createRunner(execute) {
     let active = 0;
@@ -44,16 +47,16 @@ function createRunner(execute) {
     return {
         enabled: Boolean(execute),
         async run(job) {
-            if (!execute) return { ok: false, output: 'Running code is turned off on this server.' };
-            if (!LANGUAGES.includes(job.language)) return { ok: false, output: `Can't run ${job.language}.` };
-            if (waiting.length >= MAX_WAITING) return { ok: false, output: 'The code runner is busy. Try again soon.' };
+            if (!execute) return unavailable('Running code is turned off on this server.');
+            if (!LANGUAGES.includes(job.language)) return unavailable(`Can't run ${job.language}.`);
+            if (waiting.length >= MAX_WAITING) return unavailable('The code runner is busy. Try again soon.');
             await takeTurn();
             try {
                 const result = await execute(job);
-                return { ok: result.status === 'ok', output: describeResult(result) };
+                return { status: result.status, stdout: result.stdout, output: describeResult(result) };
             } catch (e) {
                 console.error('Code runner failed:', e.message);
-                return { ok: false, output: 'The code runner is not available right now. Try again soon.' };
+                return unavailable('The code runner is not available right now. Try again soon.');
             } finally {
                 endTurn();
             }

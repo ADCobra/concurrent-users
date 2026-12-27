@@ -1,6 +1,6 @@
 export type SpaceEvent = {
 	at: number;
-	kind: "edit" | "chat" | "run" | "problem" | "joined" | "left" | "removed";
+	kind: "edit" | "chat" | "run" | "problem" | "tests" | "joined" | "left" | "removed";
 	/** A Yjs update in base64, for edits. */
 	update: string | null;
 	data: Record<string, unknown> | null;
@@ -14,6 +14,8 @@ const MESSAGES: Record<string, string> = {
 	"too-many-requests": "Too many tries. Wait a minute, then try again.",
 	"host-only": "Only the host can replay this space.",
 	"no-access": "Join the space first.",
+	"old-host-link": "This host link doesn't work any more. Check that you have the whole link, or use the newest one.",
+	"access-reset": "Your host link was replaced, so this device can't use the space any more. Open the new link to get back in.",
 };
 
 /** The text to show for one of the backend's error codes. */
@@ -47,6 +49,10 @@ export const createSpace = (name: string) =>
 
 export const joinSpace = (collabId: string, name: string, token: string | null) =>
 	post<Access>("/collab/joinRoom", { collabId, name, token });
+
+/** Rejects if the token from a host link doesn't make someone a host of this space. */
+export const checkHostLink = (collabId: string, token: string) =>
+	post<{ name: string }>("/collab/hostAccess", { collabId, token });
 
 export const getPlayback = (collabId: string, token: string) =>
 	request<{ events: SpaceEvent[] }>(

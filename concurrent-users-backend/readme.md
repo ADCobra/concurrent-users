@@ -26,14 +26,24 @@ npm run runner:setup
 
 ## How it fits together
 
-| File             | What it does                                                             |
-| ---------------- | ------------------------------------------------------------------------ |
-| `src/http.js`    | Creating and joining spaces, and the replay                              |
-| `src/sockets.js` | Everything live: edits, cursors, chat, runs, timer and host controls     |
-| `src/spaces.js`  | Open spaces in memory, and saving them                                   |
-| `src/store.js`   | The database: Postgres, or a local one when `DATABASE_URL` isn't set     |
-| `src/runner/`    | Running code, in Docker or on Judge0                                     |
+| File                | What it does                                                         |
+| ------------------- | -------------------------------------------------------------------- |
+| `src/http.js`       | Creating and joining spaces, host links, and the replay              |
+| `src/sockets.js`    | Everything live: edits, cursors, chat, runs, timer and host controls |
+| `src/spaces.js`     | Open spaces in memory, who sees what in them, and saving them        |
+| `src/test-cases.js` | Checking and running a space's tests                                 |
+| `src/library/`      | The ready-made problems, with their tests and starter code           |
+| `src/calls.js`      | Who is in the voice call, and the messages that connect them         |
+| `src/ice.js`        | The servers that help people in a call reach each other              |
+| `src/store.js`      | The database: Postgres, or a local one when `DATABASE_URL` isn't set |
+| `src/runner/`       | Running code, in Docker or on Judge0                                 |
 
-The server keeps the main copy of each space's code and checks every action against the person's role, so view-only and removed people can't get around the app. Joining gives the browser a secret token, and the database keeps only a hash of it.
+The server keeps the main copy of each space's code and checks every action against the person's role, so view-only and removed people can't get around the app. Only hosts are sent the notes, the scorecard and what is in a hidden test. Joining gives the browser a secret token, and the database keeps only a hash of it.
 
 Run one copy of this server at a time, because open spaces live in its memory.
+
+## Add a problem to the library
+
+1. Add it to `src/library/problems.js`, with at least 2 tests everyone sees and 3 hidden ones. The starter code is written from its `signature`.
+2. Add a solution to `tests/solutions.js`, under the name in the signature.
+3. Run `node --test tests/library.test.js`. It compares the expected outputs with your solution's answers, and runs the starter code in every language.

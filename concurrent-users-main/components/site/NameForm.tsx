@@ -1,7 +1,5 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
-import RollText from "@/components/site/RollText";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -42,29 +40,26 @@ export default function NameForm({
 
 	return (
 		<form onSubmit={handleSubmit} noValidate>
-			<Label htmlFor="name" className="mb-2 block">Your name</Label>
-			<Input
-				id="name"
-				autoFocus
-				autoComplete="nickname"
-				maxLength={MAX_NAME_LENGTH}
-				placeholder="Everyone in the space sees this"
-				value={typed ?? lastName}
-				onChange={(e) => setTyped(e.target.value)}
-				aria-invalid={Boolean(error)}
-				aria-describedby="name-error"
-			/>
-			<p id="name-error" role="alert" className="min-h-8 pt-2 text-sm text-destructive">
-				{error}
-			</p>
-			<div className="grid gap-3">
+			<Label htmlFor="name" className="mb-2 block text-base font-semibold">Your name</Label>
+			<div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+				<Input
+					id="name"
+					autoFocus
+					autoComplete="nickname"
+					maxLength={MAX_NAME_LENGTH}
+					placeholder="Everyone in the space sees this"
+					value={typed ?? lastName}
+					onChange={(e) => setTyped(e.target.value)}
+					aria-invalid={Boolean(error)}
+					aria-describedby="name-error"
+				/>
 				<Button size="lg" type="submit" disabled={isSubmitting}>
-					<RollText>{submitLabel}</RollText>
-				</Button>
-				<Button size="lg" variant="ghost" asChild>
-					<Link href="/">Cancel</Link>
+					{submitLabel}
 				</Button>
 			</div>
+			<p id="name-error" role="alert" className="min-h-8 pt-2 text-destructive">
+				{error}
+			</p>
 		</form>
 	);
 }

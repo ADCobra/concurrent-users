@@ -46,7 +46,7 @@ export default function TimerControl({
 					aria-label="Timer length in minutes"
 					value={minutes}
 					onChange={(e) => setMinutes(e.target.value)}
-					className="h-10 w-16 rounded-full border border-input bg-background text-center"
+					className="field h-10 w-14 text-center font-semibold"
 				/>
 				<span className="text-sm text-muted-foreground">min</span>
 				<Button type="submit" variant="secondary">Start timer</Button>
@@ -60,7 +60,7 @@ export default function TimerControl({
 			<span
 				role="timer"
 				className={cn(
-					"text-2xl font-semibold tabular-nums tracking-[-0.04em]",
+					"text-2xl font-semibold tabular-nums tracking-[-0.02em]",
 					left < 60_000 && "text-destructive",
 				)}
 			>

@@ -19,5 +19,5 @@ export default function Page({
 	}, [token, collabId, router]);
 
 	if (!token) return null;
-	return <Space key={collabId} collabId={collabId} token={token} />;
+	return <Space key={collabId} collabId={collabId} />;
 }

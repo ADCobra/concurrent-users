@@ -36,6 +36,15 @@ function createHttpApp({ spaces, store, runner }) {
         res.json({ collabId: space.id, token });
     });
 
+    /** Checks a host link before the browser swaps the access it has for the link's. */
+    app.post('/collab/hostAccess', limitEntry, async (req, res) => {
+        const space = await spaces.get(req.body?.collabId);
+        if (!space) return res.status(404).json({ error: 'not-found' });
+        const participant = await spaces.authenticate(space, req.body.token);
+        if (participant?.role !== 'host') return res.status(403).json({ error: 'old-host-link' });
+        res.json({ name: participant.name });
+    });
+
     app.get('/collab/playback/:id', limitEntry, async (req, res) => {
         const space = await spaces.get(req.params.id);
         if (!space) return res.status(404).json({ error: 'not-found' });
@@ -45,10 +54,13 @@ function createHttpApp({ spaces, store, runner }) {
         await space.saveEdits();
         const events = await store.getEvents(space.id);
         res.json({
-            events: events.map(({ update, ...event }) => ({
-                ...event,
-                update: update ? Buffer.from(update).toString('base64') : null,
-            })),
+            events: events
+                // Hosts may show a replay to other people, so it leaves out their notes.
+                .filter(({ kind }) => kind !== 'host-edit')
+                .map(({ update, ...event }) => ({
+                    ...event,
+                    update: update ? Buffer.from(update).toString('base64') : null,
+                })),
         });
     });
 
