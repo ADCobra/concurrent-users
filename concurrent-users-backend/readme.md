@@ -35,6 +35,19 @@ The server does everything on its own. Each of these is off until you set it up 
 
 [`deploy`](../deploy/README.md) starts all of it with one command, and explains how it works together.
 
+## Live events
+
+Inside a space, the browser and the server talk over [Socket.IO](https://socket.io). Send `join` first, with the space's id, your token, and the id and state vector of your Yjs document. The server answers every event with `{ ok: true }` or `{ ok: false, error }`.
+
+| Who may send it | Events                                                                                                         |
+| --------------- | -------------------------------------------------------------------------------------------------------------- |
+| Everyone        | `join`, `awareness` (cursors), `chat`, `call-join`, `call-signal`, `call-mute`, `call-leave`                   |
+| Editors, hosts  | `edit`, `run`                                                                                                  |
+| Hosts           | `set-problem`, `set-tests`, `library`, `use-problem`, `check-growth`, `assistant-info`, `assistant`            |
+|                 | `host-sync`, `host-edit` (the notes), `timer`, `set-joining`, `set-role`, `remove`, `reset-access`             |
+
+The server sends `edit`, `host-edit`, `awareness`, `chat` and `call-signal` on to the people they are for. `state` has everything else, such as who is here, the problem and the last run, with hidden tests left out unless you're a host. `removed` and `access-reset` come right before it disconnects you.
+
 ## Let an AI assistant write problems
 
 The server speaks the [Model Context Protocol](https://modelcontextprotocol.io) at `/mcp`. In a space, the host opens **Invite**, then **Connect your AI assistant**, and copies the settings. In Claude Code, paste them into a file named `.mcp.json`. In Cursor, paste them into `.cursor/mcp.json`.
